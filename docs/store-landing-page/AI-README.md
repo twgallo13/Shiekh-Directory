@@ -36,7 +36,7 @@ Planned stores and non-store locations are never returned; asking for one is the
 ## How to sign in
 
 Send `Authorization: Bearer <key>`. The key is a Directory API key that has **only** the
-`public-profile:read` scope and an explicit rate limit (120 requests per minute for the store page key).
+`public-profile:read` scope and a rate limit. The limit is set per key, and the default is 60 requests per minute. Read the `X-RateLimit-Limit` header on a response to see this key's limit.
 Example placeholder only: `shk_EXAMPLE_NOT_A_REAL_KEY`.
 
 - Keep the key in your server-side secret store. Never put it in a URL, a browser bundle, a repo, a doc or a chat.
@@ -72,7 +72,7 @@ Every error has the same JSON shape: `{ "error": { "code", "message", "requestId
 | Status | `code` | Meaning | What to do |
 |---|---|---|---|
 | 400 | `invalid_store_number` | Store number is not digits only | Fix the request |
-| 401 | `invalid_token` | Missing, wrong, revoked or unknown key | Fix the key; do not retry in a loop |
+| 401 | `invalid_token` | Missing, wrong, revoked or unknown key. A temporary server-side error can also return this, so it is not always a bad key | Check your key; keep your last good copy and retry later with back-off |
 | 403 | `insufficient_scope` | Key lacks `public-profile:read` (or has other scopes this route does not accept) | Ask for a correct key |
 | 403 | `client_paused` | The key is paused | Wait; ask the Directory owner |
 | 404 | `store_not_found` | No such store (also planned stores and non-stores) | Remove it from your copy only if the list also stops showing it |
@@ -86,4 +86,4 @@ Rate limit headers on answers: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-
 
 All examples in this folder use made-up data: stores 9001 to 9003, `example.test` style names, 555 phone numbers,
 and the placeholder key `shk_EXAMPLE_NOT_A_REAL_KEY`. Do not put real keys, staff data, addresses, phones or emails in this folder.
-An automated check fails the build if a key-shaped string appears here.
+The test suite (`npm test`) fails if a key-shaped string appears here.

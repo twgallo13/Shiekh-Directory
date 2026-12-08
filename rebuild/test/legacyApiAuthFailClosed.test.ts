@@ -193,3 +193,75 @@ describe('rate limit counter fails closed (P0)', () => {
     assert.equal(response.status, 200);
   });
 });
+
+describe('K_SERVICE is never the emulator (P0, Frink optional)', () => {
+  const CLOUD_RUN = { K_SERVICE: 'api' };
+  const EMU_VARS: Array<Record<string, string>> = [
+    { FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080' },
+    { FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099' },
+    { FUNCTIONS_EMULATOR: 'true' },
+  ];
+
+  it('K_SERVICE wins over every emulator variable', () => {
+    for (const emu of EMU_VARS) {
+      assert.equal(isEmulatorEnvironment({ ...emu }), true);
+      assert.equal(isEmulatorEnvironment({ ...emu, ...CLOUD_RUN }), false, JSON.stringify(emu));
+    }
+    assert.equal(isEmulatorEnvironment({ K_SERVICE: '' }), false);
+  });
+
+  it('with K_SERVICE set, a missing pepper is a startup error even if an emulator variable is set', () => {
+    for (const emu of EMU_VARS) {
+      assert.throws(() => resolveTokenPepper({ ...emu, ...CLOUD_RUN }), /API_TOKEN_PEPPER is not set/);
+      assert.equal(resolveTokenPepper({ ...emu, ...CLOUD_RUN, API_TOKEN_PEPPER: 'server-side-value' }), 'server-side-value');
+    }
+  });
+
+  describe('test-token bypass', () => {
+    let server: Server;
+    let base = '';
+    let reached = 0;
+    const saved: Record<string, string | undefined> = {};
+
+    before(async () => {
+      const app = express();
+      app.use('/api', createLegacyApiAuthMiddleware(getTestDb()));
+      app.get('/api/ping', (_req, res) => {
+        reached += 1;
+        res.json({ ok: true });
+      });
+      server = createServer(app);
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      for (const key of ['K_SERVICE']) saved[key] = process.env[key];
+    });
+
+    after(async () => {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    });
+
+    async function call(token: string): Promise<{ status: number; code?: string }> {
+      const response = await fetch(`${base}/api/ping`, { headers: { Authorization: `Bearer ${token}` } });
+      const body = await response.json() as { error?: { code?: string } };
+      return { status: response.status, code: body.error?.code };
+    }
+
+    it('control: in the emulator (no K_SERVICE) the test token is accepted', async () => {
+      delete process.env.K_SERVICE;
+      const before = reached;
+      assert.equal((await call('test-api-token-public-profile')).status, 200);
+      assert.equal(reached, before + 1);
+    });
+
+    it('with K_SERVICE set the test token is refused and the route is never reached', async () => {
+      process.env.K_SERVICE = 'api';
+      const before = reached;
+      assert.deepEqual(await call('test-api-token-public-profile'), { status: 401, code: 'invalid_token' });
+      assert.equal(reached, before);
+    });
+  });
+});

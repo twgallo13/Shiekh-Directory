@@ -104,6 +104,10 @@ const LAST_USED_THROTTLE_MS = 15 * 60_000;
 const DEV_ONLY_PEPPER = 'default-dev-pepper-not-for-production';
 
 export function isEmulatorEnvironment(env: NodeJS.ProcessEnv = process.env): boolean {
+  // K_SERVICE is set by the Cloud Run / Cloud Functions runtime. That is never the
+  // local emulator, so a stray emulator variable there cannot turn on the dev pepper
+  // or the test-token bypass.
+  if (env.K_SERVICE) return false;
   return !!(
     env.FUNCTIONS_EMULATOR ||
     env.FIREBASE_AUTH_EMULATOR_HOST ||

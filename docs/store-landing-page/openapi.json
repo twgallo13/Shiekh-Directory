@@ -47,7 +47,7 @@
                 }
               },
               "X-RateLimit-Limit": {
-                "description": "Requests per minute allowed for this key (120 for the store page key).",
+                "description": "Requests per minute allowed for this key. The limit is set per key (default 60). Read the X-RateLimit-Limit header on a response to see this key's limit.",
                 "schema": {
                   "type": "integer"
                 }
@@ -212,7 +212,7 @@
             }
           },
           "401": {
-            "description": "Missing, wrong, revoked or unknown key. Not retryable until the key is fixed.",
+            "description": "Missing, wrong, revoked or unknown key. A temporary server-side error can also return 401 `invalid_token`, so check your key, keep serving your last good copy, and retry later with back-off.",
             "content": {
               "application/json": {
                 "schema": {
@@ -269,7 +269,7 @@
                 }
               },
               "X-RateLimit-Limit": {
-                "description": "Requests per minute allowed for this key (120 for the store page key).",
+                "description": "Requests per minute allowed for this key. The limit is set per key (default 60). Read the X-RateLimit-Limit header on a response to see this key's limit.",
                 "schema": {
                   "type": "integer"
                 }
@@ -386,7 +386,7 @@
                 }
               },
               "X-RateLimit-Limit": {
-                "description": "Requests per minute allowed for this key (120 for the store page key).",
+                "description": "Requests per minute allowed for this key. The limit is set per key (default 60). Read the X-RateLimit-Limit header on a response to see this key's limit.",
                 "schema": {
                   "type": "integer"
                 }
@@ -799,7 +799,7 @@
             }
           },
           "401": {
-            "description": "Missing, wrong, revoked or unknown key. Not retryable until the key is fixed.",
+            "description": "Missing, wrong, revoked or unknown key. A temporary server-side error can also return 401 `invalid_token`, so check your key, keep serving your last good copy, and retry later with back-off.",
             "content": {
               "application/json": {
                 "schema": {
@@ -856,7 +856,7 @@
                 }
               },
               "X-RateLimit-Limit": {
-                "description": "Requests per minute allowed for this key (120 for the store page key).",
+                "description": "Requests per minute allowed for this key. The limit is set per key (default 60). Read the X-RateLimit-Limit header on a response to see this key's limit.",
                 "schema": {
                   "type": "integer"
                 }

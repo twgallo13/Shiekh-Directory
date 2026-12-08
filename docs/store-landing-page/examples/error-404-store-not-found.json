@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "store_not_found",
+    "message": "Store not found.",
+    "requestId": "EXAMPLE-REQUEST-ID"
+  }
+}

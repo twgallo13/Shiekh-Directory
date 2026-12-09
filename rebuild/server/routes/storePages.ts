@@ -22,7 +22,17 @@ import {
   validateWebsiteUrl,
 } from '../../src/lib/storePageValidation';
 import { HttpError, isAlreadyExists } from '../storePage/httpError';
-import { readStoredLinks, registerStoreLinkRoutes, registerStorePageSettingsRoutes, type LastChange } from '../storePage/linkRoutes';
+import {
+  linkLimitError,
+  loadCompanyTiles,
+  readLayout,
+  companyDefaults,
+  LAYOUT_FIELDS,
+  registerStoreLinkRoutes,
+  registerStorePageSettingsRoutes,
+  storeButtonCount,
+  type LastChange,
+} from '../storePage/linkRoutes';
 import {
   DEFAULT_REVIEW_LABEL,
   DEFAULT_SHOP_LABEL,
@@ -157,7 +167,7 @@ export function createStorePagesRouter(db: Firestore): Router {
       const pendingData = pending?.data();
       const settings = await loadSettings(db);
       const tiles = settings.tiles;
-      const links = readStoredLinks((page as unknown as Record<string, unknown> | null)?.links);
+      const layout = readLayout(page as unknown as Record<string, unknown> | null);
       const lastChange = (page as unknown as Record<string, unknown> | null)?.lastChange as LastChange | null | undefined;
 
       return res.json({
@@ -181,12 +191,16 @@ export function createStorePagesRouter(db: Firestore): Router {
             ...(privileged ? { submittedByEmail: pendingData?.submittedByEmail ?? null } : {}),
           } : null,
           tiles: cardTiles(page?.reviewUrl ?? null, !!magentoStoreId, tiles),
-          links,
+          links: layout.links,
+          order: layout.order,
+          companyOverrides: layout.companyOverrides,
+          reviewFeatured: layout.reviewFeatured,
+          company: companyDefaults(tiles),
           linkGridMax: settings.linkGridMax,
           customerService: settings.customerService,
           maxLinks: MAX_LINKS_PER_STORE,
           timeZone: location.timeZone || 'America/Los_Angeles',
-          canUndoLinks: privileged && !!lastChange && lastChange.fields?.includes('links') && lastChange.newVersion === (page?.version ?? 0),
+          canUndoLinks: privileged && !!lastChange && lastChange.fields?.some((f) => LAYOUT_FIELDS.includes(f)) && lastChange.newVersion === (page?.version ?? 0),
           defaultImage: {
             source: 'dynamic-qr',
             label: 'Company default image · Set by Shiekh',
@@ -375,6 +389,12 @@ async function writeStorePage(db: Firestore, input: WriteInput): Promise<StorePa
     const nextVersion = currentVersion + 1;
     const reviewUrl = input.reviewHref !== undefined ? input.reviewHref : (current?.reviewUrl ?? null);
     const websiteUrl = input.websiteHref !== undefined ? input.websiteHref : (current?.websiteUrl ?? null);
+    if (reviewUrl !== (current?.reviewUrl ?? null) || nextMagento !== oldMagento) {
+      const tiles = await loadCompanyTiles(db);
+      const before = storeButtonCount(current as unknown as Record<string, unknown> | null, tiles);
+      const after = storeButtonCount({ ...(current ?? {}), reviewUrl, magentoStoreId: nextMagento }, tiles);
+      if (after > MAX_LINKS_PER_STORE && after > before) throw linkLimitError();
+    }
     const next: StorePageDoc = {
       reviewUrl,
       websiteUrl,
@@ -470,6 +490,17 @@ export function registerStorePageDefaultRoutes(router: Router, db: Firestore): v
       const defaultImageUrl = readDefaultStoreImageUrl(req.body?.defaultStoreImageUrl);
       if (defaultImageUrl.action === 'invalid') return errorBody(res, 400, 'invalid_url', defaultImageUrl.message);
 
+      // 12-button cap: turning on a company link must not push any store past 12.
+      const oldTiles = await loadCompanyTiles(db);
+      const pages = await db.collection('storePages').get();
+      const over = pages.docs.filter((doc) => {
+        const data = doc.data();
+        const after = storeButtonCount(data, parsed.tiles);
+        return after > MAX_LINKS_PER_STORE && after > storeButtonCount(data, oldTiles);
+      }).length;
+      if (over > 0) {
+        return errorBody(res, 409, 'link_limit', `Turning this on would put ${over} ${over === 1 ? 'store' : 'stores'} over ${MAX_LINKS_PER_STORE} buttons. Those stores must remove or hide a button first.`);
+      }
       const saved = await db.runTransaction(async (tx) => {
         const ref = db.collection('settings').doc('storePageDefaults');
         const snap = await tx.get(ref);

@@ -13,6 +13,7 @@ import {
   validateStoreLinks,
 } from '../src/lib/storePageLinks';
 import { publicBlocks } from '../server/routes/publicProfile';
+import { buildButtons, countedButtons, shownButtons, validateCompanyOverrides, validateOrder } from '../src/lib/storePageLinks';
 
 const link = (extra: Record<string, unknown> = {}) => ({ id: 'a1', label: 'Event', url: 'https://events.example.test/x', ...extra });
 
@@ -106,13 +107,72 @@ describe('store page links: event end of day in the store time zone', () => {
     assert.equal(linkStatus({ startDate: '2026-12-26', endDate: null }, tz, new Date('2026-12-25T20:00:00Z')), 'scheduled');
   });
   it('feed blocks carry the status from the store zone', () => {
-    const blocks = publicBlocks([link({ endDate: '2026-12-24' }), link({ id: 'f', featured: true })], tz, new Date('2026-12-25T08:00:00Z'));
+    const blocks = publicBlocks({ links: [link({ endDate: '2026-12-24' }), link({ id: 'f', featured: true })] }, NO_FIXED, tz, new Date('2026-12-25T08:00:00Z'));
     assert.deepEqual(blocks.map((b) => [b.id, b.order, b.status]), [['f', 1, 'active'], ['a1', 2, 'ended']]);
     assert.deepEqual(Object.keys(blocks[0]).sort(), ['endDate', 'featured', 'icon', 'id', 'label', 'order', 'scope', 'source', 'startDate', 'status', 'type', 'url']);
   });
-  it('feed drops a bad saved list instead of sending it', () => {
-    assert.deepEqual(publicBlocks([link({ url: 'http://x.test' })], tz), []);
-    assert.deepEqual(publicBlocks('nope', tz), []);
+  it('feed sends no blocks when the store changed nothing, and drops a bad saved list', () => {
+    assert.deepEqual(publicBlocks({}, FIXED, tz), []);
+    assert.deepEqual(publicBlocks(null, FIXED, tz), []);
+    assert.deepEqual(publicBlocks({ links: [link({ url: 'http://x.test' })] }, NO_FIXED, tz), []);
+  });
+  it('feed sends the full list (review, shop, company, store) in page order, without hidden links', () => {
+    const blocks = publicBlocks({
+      links: [link()],
+      order: ['store:a1', 'shop', 'company:rewards', 'review'],
+      companyOverrides: { instagram: { hidden: true }, rewards: { label: 'Store rewards', moved: true } },
+    }, FIXED, tz);
+    assert.deepEqual(blocks.map((b) => [b.id, b.type, b.scope]), [
+      ['review', 'review', 'store'], ['a1', 'link', 'store'], ['shop', 'shop', 'store'], ['rewards', 'link', 'company'],
+    ]);
+    assert.equal(blocks[3].label, 'Store rewards');
+    assert.equal(blocks[2].url, null);
+  });
+});
+
+const COMPANY = [
+  { key: 'rewards' as const, label: 'Rewards', url: 'https://www.shiekh.com/rewards', show: true },
+  { key: 'instagram' as const, label: 'Instagram', url: 'https://www.instagram.com/shiekh', show: true },
+  { key: 'card' as const, label: 'Card', url: null, show: true },
+  { key: 'returns' as const, label: 'Returns', url: 'https://www.shiekh.com/returns', show: false },
+];
+const FIXED = { reviewUrl: 'https://g.page/r/x/review', shopVisible: true, company: COMPANY };
+const NO_FIXED = { reviewUrl: null, shopVisible: false, company: [] };
+
+describe('one ordered button list (admin list = preview = cap = feed)', () => {
+  const base = { reviewUrl: 'https://g.page/r/x/review', shopVisible: true, reviewFeatured: true, company: COMPANY, links: [], order: [], overrides: {}, timeZone: 'America/Los_Angeles' };
+  it('default order: review (featured), shop, company links with a link that are on, then store links', () => {
+    const b = buildButtons({ ...base, links: [{ id: 's1', label: 'Mine', url: 'https://example.test/', icon: 'standard', featured: false, startDate: null, endDate: null }] });
+    assert.deepEqual(b.map((x) => x.ref), ['review', 'shop', 'company:rewards', 'company:instagram', 'store:s1']);
+    assert.equal(b[0].label, 'Review us');
+    assert.equal(b[1].label, 'Shop this store');
+  });
+  it('review and shop move with the order list; an unlisted button goes right after its default neighbor', () => {
+    const b = buildButtons({ ...base, reviewFeatured: false, order: ['company:instagram', 'shop', 'review'] });
+    assert.deepEqual(b.map((x) => x.ref), ['company:instagram', 'shop', 'company:rewards', 'review']);
+  });
+  it('hidden company links go to the end, tagged hidden, and do not count toward 12', () => {
+    const b = buildButtons({ ...base, overrides: { rewards: { hidden: true } } });
+    assert.equal(b[b.length - 1].ref, 'company:rewards');
+    assert.equal(b[b.length - 1].hidden, true);
+    assert.equal(countedButtons(b), 3);
+    assert.equal(shownButtons(b).length, 3);
+  });
+  it('a changed or moved company link is Custom; Use company default (no override) is not', () => {
+    assert.equal(buildButtons({ ...base, overrides: { rewards: { label: 'Ours' } } }).find((x) => x.ref === 'company:rewards')?.custom, true);
+    assert.equal(buildButtons({ ...base, overrides: { rewards: { moved: true } } }).find((x) => x.ref === 'company:rewards')?.custom, true);
+    assert.equal(buildButtons(base).find((x) => x.ref === 'company:rewards')?.custom, false);
+  });
+  it('validates company changes and order', () => {
+    assert.equal(validateCompanyOverrides({ nope: { hidden: true } }).ok, false);
+    assert.equal(validateCompanyOverrides({ rewards: { url: 'http://x.test' } }).ok, false);
+    assert.equal(validateCompanyOverrides({ rewards: { icon: '<script>' } }).ok, false);
+    assert.equal(validateCompanyOverrides({ rewards: { extra: 1 } }).ok, false);
+    assert.deepEqual(validateCompanyOverrides({ rewards: { hidden: false } }), { ok: true, overrides: {} });
+    assert.equal(validateOrder(['review', 'review']).ok, false);
+    assert.equal(validateOrder(['company:nope']).ok, false);
+    assert.equal(validateOrder(['store:../x']).ok, false);
+    assert.equal(validateOrder(['review', 'shop', 'company:app', 'store:a1']).ok, true);
   });
 });
 

@@ -219,3 +219,189 @@ export function gridLayout(count: number, rawMax: unknown): { max: LinkGridMax; 
   if (count <= max) return { max, shown: count, hidden: 0, hasMore: false };
   return { max, shown: max - 1, hidden: count - (max - 1), hasMore: true };
 }
+
+/* ------------------------------------------------------------------ */
+/* Company links as blocks + per-store overrides (plan v6 §4.4, P2).    */
+/* ------------------------------------------------------------------ */
+
+export const COMPANY_LINK_KEYS = ['app', 'rewards', 'instagram', 'launch', 'card', 'returns'] as const;
+export type CompanyLinkKey = (typeof COMPANY_LINK_KEYS)[number];
+export const COMPANY_LINK_ICONS: Record<CompanyLinkKey, LinkIcon> = {
+  app: 'phone', rewards: 'crown', instagram: 'camera', launch: 'calendar', card: 'card', returns: 'returns',
+};
+
+/** One company link as the stores see it (from the six company tiles). */
+export interface CompanyLinkDefault {
+  key: CompanyLinkKey;
+  label: string;
+  url: string | null;
+  show: boolean;
+}
+
+/** A store's change to one company link. Empty = use the company default. */
+export interface CompanyOverride {
+  hidden?: boolean;
+  moved?: boolean;
+  label?: string;
+  url?: string;
+  icon?: LinkIcon;
+}
+
+export type CompanyOverrides = Partial<Record<CompanyLinkKey, CompanyOverride>>;
+
+export type ButtonKind = 'review' | 'shop' | 'company' | 'store';
+
+export interface StoreButton {
+  ref: string;
+  kind: ButtonKind;
+  label: string;
+  url: string | null;
+  icon: LinkIcon;
+  featured: boolean;
+  hidden: boolean;
+  custom: boolean;
+  startDate: string | null;
+  endDate: string | null;
+  status: LinkStatus;
+}
+
+export interface LayoutInput {
+  reviewUrl: string | null;
+  shopVisible: boolean;
+  reviewFeatured: boolean;
+  company: CompanyLinkDefault[];
+  links: StoreLink[];
+  order: string[];
+  overrides: CompanyOverrides;
+  timeZone: string;
+  now?: Date;
+}
+
+export function isCompanyLinkKey(value: unknown): value is CompanyLinkKey {
+  return typeof value === 'string' && (COMPANY_LINK_KEYS as readonly string[]).includes(value);
+}
+
+export function validateCompanyOverrides(
+  input: unknown,
+): { ok: true; overrides: CompanyOverrides } | { ok: false; message: string } {
+  if (input === undefined || input === null) return { ok: true, overrides: {} };
+  if (typeof input !== 'object' || Array.isArray(input)) return { ok: false, message: 'Company link changes are not valid.' };
+  const overrides: CompanyOverrides = {};
+  for (const [key, raw] of Object.entries(input as Record<string, unknown>)) {
+    if (!isCompanyLinkKey(key)) return { ok: false, message: 'That company link does not exist.' };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, message: `The ${key} change is not valid.` };
+    const row = raw as Record<string, unknown>;
+    const out: CompanyOverride = {};
+    for (const field of Object.keys(row)) {
+      if (!['hidden', 'moved', 'label', 'url', 'icon'].includes(field)) return { ok: false, message: `The ${key} change has a field that is not allowed.` };
+    }
+    if (row.hidden !== undefined) {
+      if (typeof row.hidden !== 'boolean') return { ok: false, message: 'Hidden must be yes or no.' };
+      if (row.hidden) out.hidden = true;
+    }
+    if (row.moved !== undefined) {
+      if (typeof row.moved !== 'boolean') return { ok: false, message: 'Moved must be yes or no.' };
+      if (row.moved) out.moved = true;
+    }
+    if (row.label !== undefined && row.label !== null && row.label !== '') {
+      const label = plainLabel(row.label);
+      if (!label.ok) return { ok: false, message: `${key}: ${label.message}` };
+      out.label = label.label;
+    }
+    if (row.url !== undefined && row.url !== null && row.url !== '') {
+      const url = validateLinkUrl(row.url);
+      if (!url.ok) return { ok: false, message: `${key}: ${url.message}` };
+      out.url = url.href;
+    }
+    if (row.icon !== undefined && row.icon !== null && row.icon !== '') {
+      if (typeof row.icon !== 'string' || !(LINK_ICONS as readonly string[]).includes(row.icon)) {
+        return { ok: false, message: `${key}: choose an icon from the list.` };
+      }
+      out.icon = row.icon as LinkIcon;
+    }
+    if (Object.keys(out).length) overrides[key] = out;
+  }
+  return { ok: true, overrides };
+}
+
+const REF = /^(review|shop|company:[a-z]+|store:[A-Za-z0-9_-]{1,40})$/;
+
+export function validateOrder(input: unknown): { ok: true; order: string[] } | { ok: false; message: string } {
+  if (input === undefined || input === null) return { ok: true, order: [] };
+  if (!Array.isArray(input) || input.length > 40) return { ok: false, message: 'Order must be a short list.' };
+  const seen = new Set<string>();
+  for (const ref of input) {
+    if (typeof ref !== 'string' || !REF.test(ref) || seen.has(ref)) return { ok: false, message: 'Order has an item that is not valid.' };
+    if (ref.startsWith('company:') && !isCompanyLinkKey(ref.slice(8))) return { ok: false, message: 'Order names a company link that does not exist.' };
+    seen.add(ref);
+  }
+  return { ok: true, order: input as string[] };
+}
+
+/**
+ * The one ordered list used by the admin list, the preview, the 12-button cap and the feed.
+ * Buttons not named in `order` go to their default spot. Featured buttons move first.
+ * Hidden company links go to the end with hidden = true.
+ */
+export function buildButtons(input: LayoutInput): StoreButton[] {
+  const now = input.now ?? new Date();
+  const all: StoreButton[] = [];
+  const base = { startDate: null, endDate: null, status: 'active' as LinkStatus, hidden: false, custom: false };
+  if (input.reviewUrl) all.push({ ...base, ref: 'review', kind: 'review', label: DEFAULT_REVIEW_LABEL, url: input.reviewUrl, icon: 'star', featured: input.reviewFeatured });
+  if (input.shopVisible) all.push({ ...base, ref: 'shop', kind: 'shop', label: DEFAULT_SHOP_LABEL, url: null, icon: 'bag', featured: false });
+  for (const row of input.company) {
+    if (!row.show || !row.url) continue;
+    const o = input.overrides[row.key] ?? {};
+    all.push({
+      ...base,
+      ref: `company:${row.key}`,
+      kind: 'company',
+      label: o.label ?? row.label,
+      url: o.url ?? row.url,
+      icon: o.icon ?? COMPANY_LINK_ICONS[row.key],
+      featured: false,
+      hidden: o.hidden === true,
+      custom: !!(o.label || o.url || o.icon || o.moved),
+    });
+  }
+  for (const link of input.links) {
+    all.push({
+      ref: `store:${link.id}`, kind: 'store', label: link.label, url: link.url, icon: link.icon, featured: link.featured,
+      hidden: false, custom: false, startDate: link.startDate, endDate: link.endDate, status: linkStatus(link, input.timeZone, now),
+    });
+  }
+  const byRef = new Map(all.map((b) => [b.ref, b]));
+  const placed: string[] = input.order.filter((ref) => byRef.has(ref));
+  const defaultRefs = all.map((b) => b.ref);
+  defaultRefs.forEach((ref, index) => {
+    if (placed.includes(ref)) return;
+    let at = 0;
+    for (let i = index - 1; i >= 0; i -= 1) {
+      const pos = placed.indexOf(defaultRefs[i]);
+      if (pos >= 0) { at = pos + 1; break; }
+    }
+    placed.splice(at, 0, ref);
+  });
+  const ordered = placed.map((ref) => byRef.get(ref) as StoreButton);
+  const visible = orderLinks(ordered.filter((b) => !b.hidden));
+  return [...visible, ...ordered.filter((b) => b.hidden)];
+}
+
+/** Buttons that count toward the 12: everything listed except hidden company links. */
+export function countedButtons(buttons: StoreButton[]): number {
+  return buttons.filter((b) => !b.hidden).length;
+}
+
+/** Buttons customers see right now: not hidden, not scheduled, not ended. */
+export function shownButtons(buttons: StoreButton[]): StoreButton[] {
+  return buttons.filter((b) => !b.hidden && b.status === 'active');
+}
+
+/** True when the store changed anything, so the feed sends its full button list. */
+export function hasStoreLayout(page: { links?: unknown; order?: unknown; companyOverrides?: unknown; reviewFeatured?: unknown } | null): boolean {
+  if (!page) return false;
+  return (Array.isArray(page.links) && page.links.length > 0)
+    || (Array.isArray(page.order) && page.order.length > 0)
+    || (!!page.companyOverrides && typeof page.companyOverrides === 'object' && Object.keys(page.companyOverrides).length > 0)
+    || page.reviewFeatured === false;
+}

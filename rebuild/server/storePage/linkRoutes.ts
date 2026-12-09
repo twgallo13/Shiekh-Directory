@@ -10,8 +10,15 @@ import {
   resolveLinkGridMax,
   validateCustomerService,
   validateStoreLinks,
+  buildButtons,
+  countedButtons,
+  validateCompanyOverrides,
+  validateOrder,
+  type CompanyLinkDefault,
+  type CompanyOverrides,
   type StoreLink,
 } from '../../src/lib/storePageLinks';
+import type { StorePageTileDefaults } from '../../src/constants/storePage';
 import { HttpError } from './httpError';
 
 /** One-step undo. Allowed only while nothing newer has been saved (version still matches). */
@@ -57,23 +64,70 @@ function auditDoc(
   };
 }
 
-/** Review + shop + company tiles that show on this store, before its own links. */
-export async function fixedLinkCount(db: Firestore, page: Record<string, unknown> | null): Promise<number> {
+export function companyDefaults(tiles: StorePageTileDefaults): CompanyLinkDefault[] {
+  return COMPANY_TILE_KEYS.map((key) => ({
+    key,
+    label: tiles[key].label,
+    url: savedCompanyTileUrl(key, tiles[key]),
+    show: tiles[key].show === true,
+  }));
+}
+
+export async function loadCompanyTiles(db: Firestore): Promise<StorePageTileDefaults> {
   const snap = await db.collection('settings').doc('storePageDefaults').get();
   const parsed = snap.exists ? validateStorePageTiles(snap.data()?.tiles) : null;
-  const tiles = parsed?.ok ? parsed.tiles : EMPTY_STORE_PAGE_TILES;
-  let count = 0;
-  if (typeof page?.reviewUrl === 'string' && page.reviewUrl) count += 1;
-  if (typeof page?.magentoStoreId === 'string' && page.magentoStoreId) count += 1;
-  for (const key of COMPANY_TILE_KEYS) {
-    if (tiles[key].show && savedCompanyTileUrl(key, tiles[key])) count += 1;
-  }
-  return count;
+  return parsed?.ok ? parsed.tiles : EMPTY_STORE_PAGE_TILES;
+}
+
+export function readOverrides(raw: unknown): CompanyOverrides {
+  const parsed = validateCompanyOverrides(raw);
+  return parsed.ok ? parsed.overrides : {};
+}
+
+export function readOrder(raw: unknown): string[] {
+  const parsed = validateOrder(raw);
+  return parsed.ok ? parsed.order : [];
+}
+
+/** How many buttons a store would count toward the 12 with this page and these company tiles. */
+export function storeButtonCount(page: Record<string, unknown> | null, tiles: StorePageTileDefaults): number {
+  return countedButtons(buildButtons({
+    reviewUrl: typeof page?.reviewUrl === 'string' && page.reviewUrl ? page.reviewUrl : null,
+    shopVisible: typeof page?.magentoStoreId === 'string' && !!page.magentoStoreId,
+    reviewFeatured: page?.reviewFeatured !== false,
+    company: companyDefaults(tiles),
+    links: readStoredLinks(page?.links),
+    order: readOrder(page?.order),
+    overrides: readOverrides(page?.companyOverrides),
+    timeZone: 'America/Los_Angeles',
+  }));
+}
+
+export function linkLimitError(): HttpError {
+  return new HttpError(409, 'link_limit', `A store can show at most ${MAX_LINKS_PER_STORE} buttons. Remove or hide a button first.`);
 }
 
 export function readStoredLinks(raw: unknown): StoreLink[] {
   const parsed = validateStoreLinks(Array.isArray(raw) ? raw : []);
   return parsed.ok ? parsed.links : [];
+}
+
+export const LAYOUT_FIELDS = ['links', 'order', 'companyOverrides', 'reviewFeatured'];
+
+export interface Layout {
+  links: StoreLink[];
+  order: string[];
+  companyOverrides: CompanyOverrides;
+  reviewFeatured: boolean;
+}
+
+export function readLayout(page: Record<string, unknown> | null | undefined): Layout {
+  return {
+    links: readStoredLinks(page?.links),
+    order: readOrder(page?.order),
+    companyOverrides: readOverrides(page?.companyOverrides),
+    reviewFeatured: page?.reviewFeatured !== false,
+  };
 }
 
 function storeName(location: Location): string {
@@ -90,12 +144,20 @@ export function registerStoreLinkRoutes(router: Router, db: Firestore): void {
         return errorBody(res, 403, 'forbidden', 'Only a Steward or Admin can edit store links');
       }
       const body = (req.body ?? {}) as Record<string, unknown>;
-      const extra = Object.keys(body).filter((k) => k !== 'expectedVersion' && k !== 'links');
-      if (extra.length) return errorBody(res, 400, 'invalid_field', 'Only links can be saved here.');
+      const extra = Object.keys(body).filter((k) => !LAYOUT_FIELDS.includes(k) && k !== 'expectedVersion');
+      if (extra.length) return errorBody(res, 400, 'invalid_field', 'Only this store\'s buttons can be saved here.');
       const expectedVersion = parseExpectedVersion(body.expectedVersion);
       if (expectedVersion === null) return errorBody(res, 400, 'expected_version_required', 'expectedVersion is required');
-      const parsed = validateStoreLinks(body.links);
-      if (!parsed.ok) return errorBody(res, 400, 'invalid_links', parsed.message);
+      if (!LAYOUT_FIELDS.some((k) => body[k] !== undefined)) return errorBody(res, 400, 'no_changes', 'Nothing to save.');
+      const parsed = body.links === undefined ? null : validateStoreLinks(body.links);
+      if (parsed && !parsed.ok) return errorBody(res, 400, 'invalid_links', parsed.message);
+      const order = body.order === undefined ? null : validateOrder(body.order);
+      if (order && !order.ok) return errorBody(res, 400, 'invalid_order', order.message);
+      const overrides = body.companyOverrides === undefined ? null : validateCompanyOverrides(body.companyOverrides);
+      if (overrides && !overrides.ok) return errorBody(res, 400, 'invalid_company_change', overrides.message);
+      if (body.reviewFeatured !== undefined && typeof body.reviewFeatured !== 'boolean') {
+        return errorBody(res, 400, 'invalid_field', 'Featured must be yes or no.');
+      }
       const { locationId } = req.params;
       const locationSnap = await db.collection('locations').doc(locationId).get();
       if (!locationSnap.exists) return errorBody(res, 404, 'not_found', 'Location not found');
@@ -109,25 +171,31 @@ export function registerStoreLinkRoutes(router: Router, db: Firestore): void {
         if (currentVersion !== expectedVersion) {
           throw new HttpError(409, 'version_conflict', 'This store landing page was updated. Reload and try again.');
         }
-        const fixed = await fixedLinkCount(db, current);
-        if (fixed + parsed.links.length > MAX_LINKS_PER_STORE) {
-          throw new HttpError(409, 'link_limit', `A store can have at most ${MAX_LINKS_PER_STORE} links. This store already shows ${fixed} Shiekh and store buttons, so it can add ${Math.max(0, MAX_LINKS_PER_STORE - fixed)} of its own.`);
-        }
-        const oldLinks = readStoredLinks(current?.links);
+        const oldLayout = readLayout(current);
+        const nextLayout: Layout = {
+          links: parsed && parsed.ok ? parsed.links : oldLayout.links,
+          order: order && order.ok ? order.order : oldLayout.order,
+          companyOverrides: overrides && overrides.ok ? overrides.overrides : oldLayout.companyOverrides,
+          reviewFeatured: typeof body.reviewFeatured === 'boolean' ? body.reviewFeatured : oldLayout.reviewFeatured,
+        };
+        const tiles = await loadCompanyTiles(db);
+        if (storeButtonCount({ ...(current ?? {}), ...nextLayout }, tiles) > MAX_LINKS_PER_STORE) throw linkLimitError();
         const now = new Date().toISOString();
         const nextVersion = currentVersion + 1;
-        const lastChange: LastChange = { fields: ['links'], oldValues: { links: oldLinks }, newVersion: nextVersion, by: authUser.uid, at: now };
-        const write = { links: parsed.links, version: nextVersion, updatedAt: now, updatedBy: authUser.uid, lastChange };
+        const changed = LAYOUT_FIELDS.filter((f) => asJson(oldLayout[f as keyof Layout]) !== asJson(nextLayout[f as keyof Layout]));
+        if (!changed.length) throw new HttpError(400, 'no_changes', 'Nothing changed.');
+        const lastChange: LastChange = { fields: changed, oldValues: { ...oldLayout }, newVersion: nextVersion, by: authUser.uid, at: now };
+        const write = { ...nextLayout, version: nextVersion, updatedAt: now, updatedBy: authUser.uid, lastChange };
         if (!snap.exists) {
           tx.create(pageRef, { reviewUrl: null, websiteUrl: null, magentoStoreId: null, pageEnabled: false, createdAt: now, ...write });
         } else {
           tx.update(pageRef, write);
         }
         const auditRef = db.collection('auditLog').doc();
-        tx.set(auditRef, auditDoc(authUser, locationId, storeName(location), [
-          { field: 'links', oldValue: asJson(oldLinks), newValue: asJson(parsed.links) },
-        ], currentVersion, nextVersion, now, auditRef.id));
-        return { links: parsed.links, version: nextVersion, updatedAt: now, canUndo: true };
+        tx.set(auditRef, auditDoc(authUser, locationId, storeName(location), changed.map((f) => ({
+          field: f, oldValue: asJson(oldLayout[f as keyof Layout]), newValue: asJson(nextLayout[f as keyof Layout]),
+        })), currentVersion, nextVersion, now, auditRef.id));
+        return { ...nextLayout, version: nextVersion, updatedAt: now, canUndo: true };
       });
       return res.json({ data: saved });
     } catch (error) {
@@ -159,23 +227,25 @@ export function registerStoreLinkRoutes(router: Router, db: Firestore): void {
           throw new HttpError(409, 'version_conflict', 'This store landing page was updated. Reload and try again.');
         }
         const last = current?.lastChange as LastChange | null | undefined;
-        if (!last || !last.fields?.includes('links') || last.newVersion !== currentVersion) {
-          throw new HttpError(409, 'nothing_to_undo', 'There is no recent link change to undo.');
+        if (!last || !last.fields?.some((f) => LAYOUT_FIELDS.includes(f)) || last.newVersion !== currentVersion) {
+          throw new HttpError(409, 'nothing_to_undo', 'There is no recent button change to undo.');
         }
-        const restored = readStoredLinks(last.oldValues?.links);
-        const fixed = await fixedLinkCount(db, current);
-        if (fixed + restored.length > MAX_LINKS_PER_STORE) {
-          throw new HttpError(409, 'link_limit', `Undo would go over ${MAX_LINKS_PER_STORE} links for this store.`);
+        const nowLayout = readLayout(current);
+        const oldLayout = readLayout(last.oldValues as Record<string, unknown>);
+        const restored: Layout = { ...nowLayout };
+        for (const f of last.fields) {
+          if (LAYOUT_FIELDS.includes(f)) (restored as unknown as Record<string, unknown>)[f] = oldLayout[f as keyof Layout];
         }
-        const nowLinks = readStoredLinks(current?.links);
+        const tiles = await loadCompanyTiles(db);
+        if (storeButtonCount({ ...(current ?? {}), ...restored }, tiles) > MAX_LINKS_PER_STORE) throw linkLimitError();
         const now = new Date().toISOString();
         const nextVersion = currentVersion + 1;
-        tx.update(pageRef, { links: restored, version: nextVersion, updatedAt: now, updatedBy: authUser.uid, lastChange: null });
+        tx.update(pageRef, { ...restored, version: nextVersion, updatedAt: now, updatedBy: authUser.uid, lastChange: null });
         const auditRef = db.collection('auditLog').doc();
-        tx.set(auditRef, auditDoc(authUser, locationId, `${storeName(location)} (undo)`, [
-          { field: 'links', oldValue: asJson(nowLinks), newValue: asJson(restored) },
-        ], currentVersion, nextVersion, now, auditRef.id));
-        return { links: restored, version: nextVersion, updatedAt: now, canUndo: false };
+        tx.set(auditRef, auditDoc(authUser, locationId, `${storeName(location)} (undo)`, last.fields.filter((f) => LAYOUT_FIELDS.includes(f)).map((f) => ({
+          field: f, oldValue: asJson(nowLayout[f as keyof Layout]), newValue: asJson(restored[f as keyof Layout]),
+        })), currentVersion, nextVersion, now, auditRef.id));
+        return { ...restored, version: nextVersion, updatedAt: now, canUndo: false };
       });
       return res.json({ data: saved });
     } catch (error) {

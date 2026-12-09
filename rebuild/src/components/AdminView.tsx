@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef, useSyncExternalStore } from '
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { Settings, Plus, ArrowLeft, Copy, Check, X, Loader2, AlertTriangle, Eye, EyeOff, Trash2, Upload, FileSpreadsheet, CheckCircle2, XCircle, RefreshCw, ArrowRight, Mail, History, Play } from 'lucide-react';
 import { StorePageDefaultsTab } from './StorePageDefaultsTab';
+import { StorePageDefaultsReadOnly } from './StorePageDefaultsReadOnly';
 import { PUBLIC_PROFILE_RATE_LIMIT } from '../constants/storePage';
 import { useAuth } from '../context/AuthContext';
 import { HoursTemplatesView } from './HoursTemplatesView';
@@ -13,7 +14,8 @@ import { AccessDenied } from './AccessDenied';
 import { AdminNav } from './admin/AdminNav';
 import { AdminUnsavedChangesProvider, useAdminNavigate } from './admin/AdminUnsavedChanges';
 import {
-  ADMIN_WIDE_MIN_PX, DEFAULT_ADMIN_SECTION, adminSectionPath, findAdminSection, type AdminSectionId,
+  ADMIN_WIDE_MIN_PX, DEFAULT_ADMIN_SECTION, STEWARD_ADMIN_SECTIONS, adminSectionPath, adminSectionsForRole, findAdminSection,
+  type AdminSection, type AdminSectionId,
 } from './admin/adminSections';
 
 
@@ -77,24 +79,33 @@ export function AdminView() {
   const section = findAdminSection(sectionParam);
   useDocumentTitle(section ? `${section.label} - Admin` : 'Admin');
 
-  // Access is unchanged: Admin only (the server also returns 403 for everyone else).
-  if (authUser?.role !== 'Admin') {
+  // Admins see every section. Stewards see only the read-only All stores section (the server enforces the same).
+  // Everyone else is denied.
+  const role = authUser?.role;
+  if (role !== 'Admin' && role !== 'Steward') {
     return <AccessDenied />;
   }
+  const isSteward = role === 'Steward';
+  const sections = adminSectionsForRole(role);
 
   // Unknown /admin/<x> goes back to /admin.
   if (sectionParam && !section) {
     return <Navigate to="/admin" replace />;
   }
 
-  // Wide screens: /admin opens Users (same default as before). Phones keep /admin as the section list.
+  // A Steward who types the address of any other Admin section is denied.
+  if (section && !sections.some((s) => s.id === section.id)) {
+    return <AccessDenied />;
+  }
+
+  // Wide screens: /admin opens Users for Admins (same default as before) and All stores for Stewards. Phones keep /admin as the section list.
   if (!section && isWide) {
-    return <Navigate to={adminSectionPath(DEFAULT_ADMIN_SECTION)} replace />;
+    return <Navigate to={adminSectionPath(isSteward ? STEWARD_ADMIN_SECTIONS[0] : DEFAULT_ADMIN_SECTION)} replace />;
   }
 
   return (
     <AdminUnsavedChangesProvider>
-      <AdminLayout sectionId={section?.id} sectionLabel={section?.label} isWide={isWide} getIdToken={getIdToken} />
+      <AdminLayout sectionId={section?.id} sectionLabel={section?.label} isWide={isWide} getIdToken={getIdToken} sections={sections} readOnly={isSteward} />
     </AdminUnsavedChangesProvider>
   );
 }
@@ -131,11 +142,13 @@ function useIsWideAdminLayout(): boolean {
   return useSyncExternalStore(subscribeIsWide, readIsWide, () => true);
 }
 
-function AdminLayout({ sectionId, sectionLabel, isWide, getIdToken }: {
+function AdminLayout({ sectionId, sectionLabel, isWide, getIdToken, sections, readOnly }: {
   sectionId?: AdminSectionId;
   sectionLabel?: string;
   isWide: boolean;
   getIdToken: () => Promise<string>;
+  sections: AdminSection[];
+  readOnly: boolean;
 }) {
   const adminNavigate = useAdminNavigate();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -158,7 +171,7 @@ function AdminLayout({ sectionId, sectionLabel, isWide, getIdToken }: {
 
         {showList ? (
           <div className="mt-4" data-admin-layout="list">
-            <AdminNav variant="list" />
+            <AdminNav variant="list" sections={sections} />
           </div>
         ) : (
           <div
@@ -173,7 +186,7 @@ function AdminLayout({ sectionId, sectionLabel, isWide, getIdToken }: {
                   maxHeight: 'calc(100dvh - var(--app-chrome-height, 3.5rem) - 2rem)',
                 }}
               >
-                <AdminNav variant="sidebar" activeId={sectionId} />
+                <AdminNav variant="sidebar" activeId={sectionId} sections={sections} />
               </aside>
             )}
 
@@ -202,7 +215,7 @@ function AdminLayout({ sectionId, sectionLabel, isWide, getIdToken }: {
               >
                 {sectionLabel}
               </h2>
-              {sectionId && <AdminSectionBody sectionId={sectionId} getIdToken={getIdToken} />}
+              {sectionId && <AdminSectionBody sectionId={sectionId} getIdToken={getIdToken} readOnly={readOnly} />}
             </section>
           </div>
         )}
@@ -211,7 +224,7 @@ function AdminLayout({ sectionId, sectionLabel, isWide, getIdToken }: {
   );
 }
 
-function AdminSectionBody({ sectionId, getIdToken }: { sectionId: AdminSectionId; getIdToken: () => Promise<string> }) {
+function AdminSectionBody({ sectionId, getIdToken, readOnly }: { sectionId: AdminSectionId; getIdToken: () => Promise<string>; readOnly: boolean }) {
   return (
     <div id={`panel-${sectionId}`} data-admin-section={sectionId}>
       {sectionId === 'users' && <UsersTab getIdToken={getIdToken} />}
@@ -223,7 +236,9 @@ function AdminSectionBody({ sectionId, getIdToken }: { sectionId: AdminSectionId
       {sectionId === 'workflow-rules' && <WorkflowRulesView />}
       {sectionId === 'audit-log' && <AuditLogTab getIdToken={getIdToken} />}
       {sectionId === 'hours-templates' && <HoursTemplatesTab />}
-      {sectionId === 'store-page-defaults' && <StorePageDefaultsTab getIdToken={getIdToken} />}
+      {sectionId === 'store-page-defaults' && (readOnly
+        ? <StorePageDefaultsReadOnly getIdToken={getIdToken} />
+        : <StorePageDefaultsTab getIdToken={getIdToken} />)}
       {sectionId === 'backups' && <BackupsTab getIdToken={getIdToken} />}
       {sectionId === 'data-quality' && <DataQualityTab />}
     </div>

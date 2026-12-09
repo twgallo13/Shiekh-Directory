@@ -7,7 +7,7 @@ import {
  * Admin page sections: one list drives the menu, the URLs (/admin/<id>),
  * the document titles and the tests. Ids are unchanged from the old tabs so
  * existing ids keep working; only labels and grouping changed.
- * Access is unchanged: the whole page is Admin-only (AdminView + server).
+ * Admins see every section. Stewards see only STEWARD_ADMIN_SECTIONS, view only (AdminView + server).
  */
 export type AdminSectionId =
   | 'data-quality' | 'hours-templates' | 'store-page-defaults' | 'workflow-rules'
@@ -45,6 +45,15 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { id: 'backups', label: 'Backups', group: 'system', icon: Database },
   { id: 'audit-log', label: 'Change history', group: 'system', icon: History },
 ];
+
+/** The only Admin section a Steward may open (read-only All stores). Every other section stays Admin-only. */
+export const STEWARD_ADMIN_SECTIONS: AdminSectionId[] = ['store-page-defaults'];
+
+export function adminSectionsForRole(role: string | undefined): AdminSection[] {
+  if (role === 'Admin') return ADMIN_SECTIONS;
+  if (role === 'Steward') return ADMIN_SECTIONS.filter((s) => STEWARD_ADMIN_SECTIONS.includes(s.id));
+  return [];
+}
 
 export const DEFAULT_ADMIN_SECTION: AdminSectionId = 'users';
 

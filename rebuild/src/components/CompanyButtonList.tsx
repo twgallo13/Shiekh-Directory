@@ -10,6 +10,8 @@ interface CompanyButtonListProps {
   tiles: StorePageTileDefaults;
   linkGridMax: number;
   customerService: CustomerService;
+  /** False for Stewards, who see this screen view-only: drops the "use the six links below" hint. */
+  canChange?: boolean;
 }
 
 const tag = 'inline-flex max-w-full items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium break-words';
@@ -18,14 +20,14 @@ const tag = 'inline-flex max-w-full items-center gap-1 rounded px-1.5 py-0.5 tex
  * All stores: read-only combined button list and its preview (plan §4.4 line 102, smaller option).
  * No reorder and no Featured here: those would need new company-wide fields.
  */
-export function CompanyButtonList({ tiles, linkGridMax, customerService }: CompanyButtonListProps) {
+export function CompanyButtonList({ tiles, linkGridMax, customerService, canChange = true }: CompanyButtonListProps) {
   const rows = useMemo(() => buildCompanyButtonList(tiles), [tiles]);
   const previewItems: PreviewItem[] = useMemo(() => companyPreviewRows(rows).map((r) => ({ key: r.key, label: r.label, icon: r.icon })), [rows]);
   return (
     <section className="border border-gray-200 rounded-lg p-3 space-y-4" aria-labelledby="company-button-list-title">
       <div>
         <h3 id="company-button-list-title" className="font-medium text-gray-900">Buttons on every store page</h3>
-        <p className="text-sm text-gray-600">View only. This is the order customers see. Company links marked Off do not show on any store page and are left out of the preview. To change a company link, use the six links below. Each store can also add its own links and hide or move these.</p>
+        <p className="text-sm text-gray-600">View only. This is the order customers see. Company links marked Off do not show on any store page and are left out of the preview. {canChange ? 'To change a company link, use the six links below. ' : ''}Each store can also add its own links and hide or move these.</p>
       </div>
       <ul data-testid="company-button-list" className="space-y-2">
         {rows.map((r) => (

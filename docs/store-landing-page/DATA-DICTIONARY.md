@@ -11,7 +11,15 @@ Owner of every field: the Shiekh Directory. Readers are read-only. "Omitted" mea
 | `companyTiles` | array | up to 6, in a fixed order | Admin-saved company buttons | empty array until an Admin saves a valid https link; a tile with no valid link is left out |
 | `findStoreUrl` | string, https URL | hosts: shiekh.com, www.shiekh.com, qr.shiekh.store; 2048 chars | Admin-saved default | omitted when not set or not valid |
 | `defaultStoreImageUrl` | string, https URL | host: qr.shiekh.store; 2048 chars | Admin-saved default | omitted when not set or not valid |
+| `linkGridMax` | integer | `3`, `6`, `9` or `12` | Admin setting **Visible link spots** (All stores) | always sent today; **if missing or any other value, use `9`** |
+| `customerService` | object `{ phone, email }` | `phone` 26 chars or empty string; `email` 120 chars | Admin setting **Customer Service** (All stores) | always sent today; if missing, use the company support email |
 | `stores` | array of store | one item on the single route | Directory locations | never (may be empty on the list) |
+
+### How to draw the link grid (for readers)
+
+- Buttons sit 3 per row. Show at most `linkGridMax` spots.
+- If the store has more buttons than `linkGridMax`, the last visible spot becomes **More**. Tapping More opens the rest in place, with **Less** at the end to fold them back.
+- Customer Service is **not** a grid button. It is one full-width row below the grid on every store page. Tapping it opens **Call / Email / Cancel**. When `phone` is an empty string, show **Email** only. Keep keyboard focus inside that sheet while it is open, and return focus to the row when it closes.
 
 ## Company tile (`companyTiles[]`)
 
@@ -45,6 +53,14 @@ Owner of every field: the Shiekh Directory. Readers are read-only. "Omitted" mea
 | `reviewUrl` | string, https URL or null | Google hosts only (g.page, maps.app.goo.gl, Google Maps and write-a-review pages); no redirect links; 500 chars | store page settings | `null` when empty or not valid |
 | `websiteUrl` | string, https URL or null | shiekh.com or www.shiekh.com; 500 chars | store page settings | `null` when empty or not valid |
 | `magentoStoreId` | string or null | 1 to 6 digits, no leading zero | store page settings | `null` when empty or not valid |
+| `blocks[]` | array | at most 12 buttons per store in total (review, shop, company and store links together) | store links saved by an Admin or Steward | **omitted** when the store has no links of its own |
+| `blocks[].id` / `type` / `label` | string | `type` is `link`; `label` plain text, 40 chars | store link | never |
+| `blocks[].url` | string, https URL | https only, port 443 or none, no username or password, public host, 500 chars | store link | never (bad links are not saved) |
+| `blocks[].icon` | string | `standard`, `star`, `bag`, `phone`, `calendar`, `crown`, `card`, `camera`, `returns`, `gift`, `tag`, `link` | store link | defaults to `standard` |
+| `blocks[].featured` / `order` | boolean / integer | featured links come first; `order` 1 = first | store link | never |
+| `blocks[].startDate` / `endDate` | date or null | `YYYY-MM-DD`, in the store's `timeZone`, both days included | store link | `null` = no limit |
+| `blocks[].status` | string | `scheduled`, `active`, `ended` | worked out when the feed is built; a link ends at the end of its end date in the store's time zone | never. **Show only `active`.** |
+| `blocks[].scope` / `source` | string | `store` / `directory` | fixed | never |
 
 ## Store, page off (also used when a store has no page settings yet)
 

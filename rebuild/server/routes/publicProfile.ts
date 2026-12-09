@@ -18,6 +18,13 @@ import {
   validateReviewUrl,
   validateWebsiteUrl,
 } from '../../src/lib/storePageValidation';
+import {
+  linkStatus,
+  orderLinks,
+  resolveCustomerService,
+  resolveLinkGridMax,
+  validateStoreLinks,
+} from '../../src/lib/storePageLinks';
 
 const DAYS: DayOfWeek[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 
@@ -29,6 +36,27 @@ interface PageRecord {
   magentoStoreId?: string | null;
   pageEnabled?: boolean;
   updatedAt?: string;
+  links?: unknown;
+}
+
+/** Store links for the feed. Named fields only; featured first, then saved order. */
+export function publicBlocks(rawLinks: unknown, timeZone: string, now: Date = new Date()): Record<string, unknown>[] {
+  const parsed = validateStoreLinks(Array.isArray(rawLinks) ? rawLinks : []);
+  if (!parsed.ok) return [];
+  return orderLinks(parsed.links).map((link, index) => ({
+    id: link.id,
+    type: 'link',
+    label: link.label,
+    url: link.url,
+    icon: link.icon,
+    featured: link.featured,
+    order: index + 1,
+    startDate: link.startDate,
+    endDate: link.endDate,
+    status: linkStatus(link, timeZone, now),
+    scope: 'store',
+    source: 'directory',
+  }));
 }
 
 /**
@@ -40,6 +68,7 @@ export function buildPublicStore(
   page: PageRecord | null,
   exceptions: HoursException[],
   closure: Closure | null,
+  now: Date = new Date(),
 ): Record<string, unknown> {
   const storeNumber = cleanText(location.storeNumber, 20);
   const name = cleanText(location.name, 100);
@@ -90,6 +119,8 @@ export function buildPublicStore(
     websiteUrl: website.ok ? website.href : null,
     magentoStoreId: magento.ok ? magento.id : null,
   };
+  const blocks = publicBlocks(page?.links, String(body.timeZone), now);
+  if (blocks.length > 0) body.blocks = blocks;
   return body;
 }
 
@@ -181,16 +212,26 @@ function savedPublicUrl(raw: unknown, read: (value: unknown) => { action: string
   return parsed.action === 'set' && parsed.href ? parsed.href : null;
 }
 
-async function loadDefaults(db: Firestore): Promise<{ tiles: Record<string, unknown>[]; links: Record<string, string> }> {
+interface FeedDefaults {
+  tiles: Record<string, unknown>[];
+  links: Record<string, string>;
+  linkGridMax: number;
+  customerService: { phone: string; email: string };
+}
+
+async function loadDefaults(db: Firestore): Promise<FeedDefaults> {
   const snap = await db.collection('settings').doc('storePageDefaults').get();
-  if (!snap.exists) return { tiles: [], links: {} };
   const data = snap.data();
+  const linkGridMax = resolveLinkGridMax(data?.linkGridMax);
+  const cs = resolveCustomerService(data?.customerService);
+  const customerService = { phone: cs.phone, email: cs.email };
+  if (!snap.exists) return { tiles: [], links: {}, linkGridMax, customerService };
   const links: Record<string, string> = {};
   const findStoreUrl = savedPublicUrl(data?.findStoreUrl, readFindStoreUrl);
   const defaultStoreImageUrl = savedPublicUrl(data?.defaultStoreImageUrl, readDefaultStoreImageUrl);
   if (findStoreUrl) links.findStoreUrl = findStoreUrl;
   if (defaultStoreImageUrl) links.defaultStoreImageUrl = defaultStoreImageUrl;
-  return { tiles: companyTiles(data?.tiles), links };
+  return { tiles: companyTiles(data?.tiles), links, linkGridMax, customerService };
 }
 
 function chooseLocation(docs: FirebaseFirestore.QueryDocumentSnapshot[]): FirebaseFirestore.QueryDocumentSnapshot | null {
@@ -272,6 +313,8 @@ export function createPublicProfileRouter(db: Firestore): Router {
       };
       if (defaults.links.findStoreUrl) body.findStoreUrl = defaults.links.findStoreUrl;
       if (defaults.links.defaultStoreImageUrl) body.defaultStoreImageUrl = defaults.links.defaultStoreImageUrl;
+      body.linkGridMax = defaults.linkGridMax;
+      body.customerService = defaults.customerService;
       body.stores = stores;
       return res.json(body);
     } catch (error) {
@@ -297,6 +340,8 @@ export function createPublicProfileRouter(db: Firestore): Router {
       };
       if (defaults.links.findStoreUrl) body.findStoreUrl = defaults.links.findStoreUrl;
       if (defaults.links.defaultStoreImageUrl) body.defaultStoreImageUrl = defaults.links.defaultStoreImageUrl;
+      body.linkGridMax = defaults.linkGridMax;
+      body.customerService = defaults.customerService;
       body.stores = [await toPublic(db, chosen)];
       return res.json(body);
     } catch (error) {

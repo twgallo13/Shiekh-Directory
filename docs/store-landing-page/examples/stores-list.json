@@ -17,6 +17,11 @@
       "order": 5
     }
   ],
+  "linkGridMax": 9,
+  "customerService": {
+    "phone": "1-555-555-0100",
+    "email": "support@example.test"
+  },
   "findStoreUrl": "https://www.shiekh.com/stores",
   "defaultStoreImageUrl": "https://qr.shiekh.store/example-default-store.jpg",
   "stores": [
@@ -110,7 +115,51 @@
       "temporaryClosure": null,
       "reviewUrl": "https://g.page/r/EXAMPLE9001/review",
       "websiteUrl": "https://www.shiekh.com/stores/example-9001",
-      "magentoStoreId": "4207"
+      "magentoStoreId": "4207",
+      "blocks": [
+        {
+          "id": "exFeatured1",
+          "type": "link",
+          "label": "Holiday sneaker event",
+          "url": "https://events.example.test/holiday-9001",
+          "icon": "calendar",
+          "featured": true,
+          "order": 1,
+          "startDate": "2026-01-10",
+          "endDate": "2026-01-20",
+          "status": "active",
+          "scope": "store",
+          "source": "directory"
+        },
+        {
+          "id": "exLink2",
+          "type": "link",
+          "label": "Store Instagram",
+          "url": "https://social.example.test/store-9001",
+          "icon": "camera",
+          "featured": false,
+          "order": 2,
+          "startDate": null,
+          "endDate": null,
+          "status": "active",
+          "scope": "store",
+          "source": "directory"
+        },
+        {
+          "id": "exLink3",
+          "type": "link",
+          "label": "Spring launch",
+          "url": "https://events.example.test/spring-9001",
+          "icon": "star",
+          "featured": false,
+          "order": 3,
+          "startDate": "2026-03-01",
+          "endDate": null,
+          "status": "scheduled",
+          "scope": "store",
+          "source": "directory"
+        }
+      ]
     },
     {
       "storeNumber": "9002",

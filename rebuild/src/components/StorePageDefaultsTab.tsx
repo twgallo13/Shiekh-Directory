@@ -4,6 +4,8 @@ import { COMPANY_TILE_KEYS, COMPANY_TILE_LABELS, type CompanyTileKey, type Store
 import { validateDefaultStoreImageUrl, validateFindStoreUrl } from '../lib/storePageValidation';
 import { Dialog } from './Dialog';
 import { useAdminUnsavedChanges } from './admin/AdminUnsavedChanges';
+import { StorePageSettingsPanel } from './StorePageSettingsPanel';
+import type { CustomerService } from '../lib/storePageLinks';
 
 interface DefaultsPayload {
   version: number;
@@ -11,8 +13,13 @@ interface DefaultsPayload {
   tiles: StorePageTileDefaults;
   findStoreUrl: string | null;
   defaultStoreImageUrl: string | null;
+  linkGridMax?: number;
+  customerService?: CustomerService;
+  canUndoSettings?: boolean;
   defaultImage: { source: string; label: string };
 }
+
+const CS_FALLBACK: CustomerService = { phone: '', email: 'support@shiekh.com' };
 
 export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise<string> }) {
   const [defaults, setDefaults] = useState<DefaultsPayload | null>(null);
@@ -58,6 +65,18 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
   useEffect(() => {
     void load();
   }, [load]);
+
+  // After the settings box saves, refresh the version and settings but keep any tile edits.
+  const refreshSettings = useCallback(async () => {
+    try {
+      const token = await getIdToken();
+      const response = await fetch('/api/app/admin/store-page-defaults', { headers: { Authorization: `Bearer ${token}` } });
+      const payload = await response.json();
+      if (response.ok) setDefaults(payload.data);
+    } catch {
+      setError('Couldn\'t reload store landing page settings.');
+    }
+  }, [getIdToken]);
 
   const save = async () => {
     if (!defaults || !draft) return;
@@ -128,6 +147,14 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
         <p className="text-sm text-gray-600">Six fixed company tiles. Stores cannot add, remove, or reorder them. The shop tile is not here. Dynamic QR builds it from the Magento store ID.</p>
       </div>
       {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
+      <StorePageSettingsPanel
+        version={defaults.version}
+        linkGridMax={defaults.linkGridMax ?? 9}
+        customerService={defaults.customerService ?? CS_FALLBACK}
+        canUndo={defaults.canUndoSettings === true}
+        getIdToken={getIdToken}
+        onSaved={refreshSettings}
+      />
       <div className="space-y-4">
         <div className="border border-gray-200 rounded-lg p-3 space-y-2">
           <label className="block text-sm text-gray-700" htmlFor="find-store-url">Find-a-store page URL</label>

@@ -6,6 +6,8 @@ import { apiGet, apiPatch, apiPost } from '../lib/api';
 import { Dialog, FormField } from './Dialog';
 import { storePageUrl } from '../constants/storePage';
 import { validateReviewUrl, validateWebsiteUrl, parseMagentoStoreId } from '../lib/storePageValidation';
+import { StoreLinksEditor } from './StoreLinksEditor';
+import type { CustomerService, StoreLink } from '../lib/storePageLinks';
 
 interface StorePageTile {
   key: string;
@@ -35,8 +37,16 @@ interface StorePageData {
   storeNumber: string;
   pendingRequest: PendingRequest | null;
   tiles: StorePageTile[];
+  links?: StoreLink[];
+  linkGridMax?: number;
+  customerService?: CustomerService;
+  maxLinks?: number;
+  timeZone?: string;
+  canUndoLinks?: boolean;
   defaultImage: { source: string; label: string };
 }
+
+const EMPTY_LINKS: StoreLink[] = [];
 
 interface StorePageCardProps {
   locationId: string;
@@ -442,6 +452,20 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
               </li>
             ))}
           </ul>
+
+          <StoreLinksEditor
+            locationId={locationId}
+            version={page.version}
+            links={page.links ?? EMPTY_LINKS}
+            fixedItems={page.tiles.filter((tile) => tile.visible).map((tile) => ({ key: tile.key, label: tile.label }))}
+            linkGridMax={page.linkGridMax ?? 9}
+            maxLinks={page.maxLinks ?? 12}
+            customerService={page.customerService ?? { phone: '', email: 'support@shiekh.com' }}
+            timeZone={page.timeZone ?? 'America/Los_Angeles'}
+            canEdit={privileged}
+            canUndo={page.canUndoLinks === true}
+            onSaved={load}
+          />
 
           <div className="rounded-lg border border-dashed border-gray-300 p-4 text-gray-600">
             <p className="font-medium text-gray-900">Company default image</p>

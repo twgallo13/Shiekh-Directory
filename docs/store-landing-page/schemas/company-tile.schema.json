@@ -340,6 +340,13 @@
             "null"
           ],
           "pattern": "^[1-9][0-9]{0,5}$"
+        },
+        "blocks": {
+          "type": "array",
+          "description": "The store's own link buttons, in page order (featured first). Omitted when the store has none. Show only status active; hide scheduled and ended. Featured only sets the order.",
+          "items": {
+            "$ref": "#/$defs/StoreBlock"
+          }
         }
       }
     },
@@ -460,6 +467,18 @@
           "format": "uri",
           "description": "Omitted when not set."
         },
+        "linkGridMax": {
+          "enum": [
+            3,
+            6,
+            9,
+            12
+          ],
+          "description": "How many link spots show before a More button (3 per row). If this is missing or not 3, 6, 9 or 12, use 9. With more links than this, the last spot becomes More, which opens the rest in place, with Less at the end."
+        },
+        "customerService": {
+          "$ref": "#/$defs/CustomerService"
+        },
         "stores": {
           "type": "array",
           "items": {
@@ -492,6 +511,118 @@
               "type": "string"
             }
           }
+        }
+      }
+    },
+    "StoreBlock": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "label",
+        "url",
+        "icon",
+        "featured",
+        "order",
+        "startDate",
+        "endDate",
+        "status",
+        "scope",
+        "source"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "type": {
+          "const": "link"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Plain text button name."
+        },
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "description": "https only, port 443 or none, no username or password, public host."
+        },
+        "icon": {
+          "enum": [
+            "standard",
+            "star",
+            "bag",
+            "phone",
+            "calendar",
+            "crown",
+            "card",
+            "camera",
+            "returns",
+            "gift",
+            "tag",
+            "link"
+          ],
+          "description": "Icon name. Draw your own icon for each name; unknown names use your standard icon."
+        },
+        "featured": {
+          "type": "boolean",
+          "description": "Featured links are listed first. No other effect."
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Position among the store's links, 1 = first."
+        },
+        "startDate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "First day shown, in the store's time zone. Null = no start limit."
+        },
+        "endDate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Last day shown, in the store's time zone. The link ends at the end of this day. Null = no end."
+        },
+        "status": {
+          "enum": [
+            "scheduled",
+            "active",
+            "ended"
+          ],
+          "description": "Worked out from the dates and the store's time zone when the feed was built. Show only active."
+        },
+        "scope": {
+          "const": "store"
+        },
+        "source": {
+          "const": "directory"
+        }
+      }
+    },
+    "CustomerService": {
+      "type": "object",
+      "required": [
+        "phone",
+        "email"
+      ],
+      "description": "Company Customer Service. Show it as one full-width row below the link grid, never inside the grid. Tapping it opens Call / Email / Cancel; when phone is empty, show Email only.",
+      "properties": {
+        "phone": {
+          "type": "string",
+          "maxLength": 26,
+          "description": "Display phone number, or empty string when there is no phone."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Always set. Defaults to the company support address."
         }
       }
     }

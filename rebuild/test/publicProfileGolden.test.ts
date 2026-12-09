@@ -19,10 +19,11 @@ const GOLDEN_DIR = join(dirname(fileURLToPath(import.meta.url)), 'golden', 'publ
 const PUBLIC = 'test-api-token-public-profile';
 
 // Key sets the feed is allowed to return today. Anything else is a leak or a contract change.
-const ENVELOPE_KEYS = ['contractVersion', 'generatedAt', 'companyTiles', 'findStoreUrl', 'defaultStoreImageUrl', 'stores'];
+const ENVELOPE_KEYS = ['contractVersion', 'generatedAt', 'companyTiles', 'findStoreUrl', 'defaultStoreImageUrl', 'linkGridMax', 'customerService', 'stores'];
+const CUSTOMER_SERVICE_KEYS = ['phone', 'email'];
 const LIVE_KEYS = [
   'storeNumber', 'status', 'pageEnabled', 'updatedAt', 'name', 'mallOrCenterName', 'address', 'timeZone',
-  'phone', 'hours', 'temporaryClosure', 'reviewUrl', 'websiteUrl', 'magentoStoreId',
+  'phone', 'hours', 'temporaryClosure', 'reviewUrl', 'websiteUrl', 'magentoStoreId', 'blocks',
 ];
 const PAGE_OFF_KEYS = ['storeNumber', 'status', 'pageEnabled', 'name', 'address', 'reviewUrl', 'websiteUrl'];
 const RETIRED_KEYS = ['storeNumber', 'status', 'name'];
@@ -329,7 +330,7 @@ describe('public store feed: staff-leak test (P0)', () => {
       assert.deepEqual(Object.keys(store.address as object).sort(), [...OFF_ADDRESS_KEYS].sort(), `${label} address`);
       return;
     }
-    assertKeys(label, store, LIVE_KEYS, LIVE_KEYS.filter((key) => key !== 'phone'));
+    assertKeys(label, store, LIVE_KEYS, LIVE_KEYS.filter((key) => key !== 'phone' && key !== 'blocks'));
     assert.deepEqual(Object.keys(store.address as object).sort(), [...LIVE_ADDRESS_KEYS].sort(), `${label} address`);
     assert.deepEqual(Object.keys(store.hours as object).sort(), [...HOURS_KEYS].sort(), `${label} hours`);
     assert.deepEqual(Object.keys((store.hours as { weekly: object }).weekly).sort(), [...DAY_KEYS].sort(), `${label} weekly`);
@@ -344,6 +345,8 @@ describe('public store feed: staff-leak test (P0)', () => {
     assertNoSentinel('GET /stores', listText);
     const listBody = JSON.parse(listText) as Record<string, unknown> & { stores: Array<Record<string, unknown>> };
     assertKeys('envelope', listBody, ENVELOPE_KEYS, ['contractVersion', 'generatedAt', 'companyTiles', 'stores']);
+    assertKeys('customerService', listBody.customerService as Record<string, unknown>, CUSTOMER_SERVICE_KEYS, CUSTOMER_SERVICE_KEYS);
+    assert.ok([3, 6, 9, 12].includes(listBody.linkGridMax as number), 'linkGridMax is 3, 6, 9 or 12');
 
     for (const row of leakCases) {
       const single = await api(`/api/public-profile/v1/stores/${row.number}`, PUBLIC);

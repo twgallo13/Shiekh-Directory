@@ -53,7 +53,9 @@ Example placeholder only: `shk_EXAMPLE_NOT_A_REAL_KEY`.
 6. **Links are https only.** The server checks every link and returns `null` (or leaves the field out) when a saved link fails the check. Do not rebuild or "fix" links.
 7. **A store with its page off sends fewer fields** (see the three shapes below). Do not guess the missing ones.
 8. **Unknown hours are not "closed".** A weekly day with `"unknown": true` means the store has not saved hours for that day.
-9. **No secrets in logs, docs or tickets.** Quote the `X-Request-ID` response header when you ask for help.
+9. **Link grid:** 3 buttons per row, at most `linkGridMax` spots (use `9` if it is missing or not 3, 6, 9 or 12). With more buttons than that, the last spot is **More**, which opens the rest in place with **Less** at the end. Show only `blocks[]` with `status` `active`.
+10. **Customer Service** (`customerService`) is a full-width row below the grid, never a grid button. Tap opens **Call / Email / Cancel**; with an empty `phone`, show **Email** only.
+11. **No secrets in logs, docs or tickets.** Quote the `X-Request-ID` response header when you ask for help.
 
 ## The three store shapes
 

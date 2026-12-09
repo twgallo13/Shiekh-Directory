@@ -277,3 +277,45 @@ describe('change history labels for store buttons', () => {
     expect(formatStorePageJson('https://example.test')).toBeNull();
   });
 });
+
+describe('phone row summary: icon, name, tags', () => {
+  afterEach(() => cleanup());
+  const truncating = (el: HTMLElement | null): boolean => {
+    let node: HTMLElement | null = el;
+    while (node) {
+      const cls = typeof node.className === 'string' ? node.className : '';
+      const style = node.getAttribute('style') || '';
+      if (/(^|\s)truncate(\s|$)|text-ellipsis|overflow-hidden|line-clamp/.test(cls) || /text-overflow/.test(style)) return true;
+      node = node.parentElement;
+    }
+    return false;
+  };
+
+  it('tags are never inside a truncating element; only the name truncates', () => {
+    render(<StoreLinksEditor
+      locationId="loc-1" version={3} reviewUrl="https://g.page/r/x/review" shopVisible
+      company={[{ key: 'rewards', label: 'Rewards', url: 'https://www.shiekh.com/rewards', show: true }]}
+      links={[storeLink(1, { label: 'Holiday sneaker event', featured: true, endDate: '2020-01-01' })]}
+      order={[]} companyOverrides={{ rewards: { hidden: true } }} reviewFeatured
+      linkGridMax={9} customerService={cs} timeZone="America/Los_Angeles" canEdit canUndo={false} onSaved={vi.fn()}
+    />);
+    const rows = ['row-review', 'row-store:s1', 'row-company:rewards'].map((id) => screen.getByTestId(id));
+    const found: string[] = [];
+    for (const row of rows) {
+      for (const text of ['Featured', 'Hidden on this store', 'Ended']) {
+        for (const el of within(row).queryAllByText(text, { exact: true })) {
+          found.push(text);
+          expect(truncating(el as HTMLElement), text).toBe(false);
+        }
+      }
+    }
+    expect(found).toContain('Featured');
+    expect(found).toContain('Hidden on this store');
+    expect(found).toContain('Ended');
+    const name = screen.getByText('Holiday sneaker event');
+    expect(name.className).toContain('truncate');
+    expect(name.children.length).toBe(0);
+    expect(screen.getByTestId('row-store:s1').querySelector('[data-testid="icon-standard"]')).toBeTruthy();
+    expect(screen.getByTestId('row-review').querySelector('[data-testid="icon-star"]')).toBeTruthy();
+  });
+});

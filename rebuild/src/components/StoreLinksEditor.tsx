@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Calendar, Camera, CreditCard, Crown, Gift, Link2, ShoppingBag, Smartphone, Star, Tag, Trash2, Undo2 } from 'lucide-react';
 import { apiFetch, apiPost } from '../lib/api';
 import { Dialog, FormField } from './Dialog';
 import { useAdminUnsavedChanges } from './admin/AdminUnsavedChanges';
@@ -61,6 +61,17 @@ const arrow = 'inline-flex items-center justify-center rounded-lg border min-h-[
 const arrowOn = 'border-gray-300 text-gray-800 bg-white';
 const arrowOff = 'border-gray-200 text-gray-400 bg-gray-100 cursor-not-allowed';
 const tag = 'inline-flex items-center rounded px-1.5 py-0.5 text-xs font-medium';
+
+const ICON_GLYPHS: Record<LinkIcon, typeof Star> = {
+  standard: Link2, star: Star, bag: ShoppingBag, phone: Smartphone, calendar: Calendar, crown: Crown,
+  card: CreditCard, camera: Camera, returns: Undo2, gift: Gift, tag: Tag, link: Link2,
+};
+
+/** The button's chosen icon (plan §4.5 row summary: icon, name, tags). The name is read by screen readers separately. */
+function ButtonIcon({ icon }: { icon: LinkIcon }) {
+  const Glyph = ICON_GLYPHS[icon] ?? Link2;
+  return <Glyph className="h-4 w-4 shrink-0 text-gray-500" aria-hidden="true" data-testid={`icon-${icon}`} />;
+}
 
 export function StoreLinksEditor(props: StoreLinksEditorProps) {
   const { locationId, version, reviewUrl, shopVisible, company, linkGridMax, customerService, timeZone, canEdit, canUndo, onSaved } = props;
@@ -288,13 +299,14 @@ export function StoreLinksEditor(props: StoreLinksEditorProps) {
       <li key={b.ref} className="rounded-lg border border-gray-200 p-2 sm:p-3" data-testid={`row-${b.ref}`}>
         <div className="flex items-center gap-2 min-w-0">
           <span className="sr-only">{LINK_ICON_LABELS[b.icon]}</span>
-          <span className="truncate font-medium text-gray-900 min-w-0 flex-1">
-            {b.label || 'New link'}
-            {b.featured && <span className={`${tag} ml-2 bg-amber-100 text-amber-900`}><span aria-hidden="true">★&nbsp;</span>Featured</span>}
-            {b.custom && !b.hidden && <span className={`${tag} ml-2 bg-blue-100 text-blue-900`}>Custom for this store</span>}
-            {b.hidden && <span className={`${tag} ml-2 bg-gray-200 text-gray-900`}>Hidden on this store</span>}
-            {b.status === 'scheduled' && b.startDate && <span className={`${tag} ml-2 bg-gray-200 text-gray-900`}>Starts {shortDate(b.startDate)}</span>}
-            {b.status === 'ended' && <span className={`${tag} ml-2 bg-gray-200 text-gray-900`}>Ended</span>}
+          <ButtonIcon icon={b.icon} />
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="min-w-0 max-w-full truncate font-medium text-gray-900">{b.label || 'New link'}</span>
+            {b.featured && <span className={`${tag} shrink-0 whitespace-nowrap bg-amber-100 text-amber-900`}><span aria-hidden="true">★&nbsp;</span>Featured</span>}
+            {b.custom && !b.hidden && <span className={`${tag} shrink-0 whitespace-nowrap bg-blue-100 text-blue-900`}>Custom for this store</span>}
+            {b.hidden && <span className={`${tag} shrink-0 whitespace-nowrap bg-gray-200 text-gray-900`}>Hidden on this store</span>}
+            {b.status === 'scheduled' && b.startDate && <span className={`${tag} shrink-0 whitespace-nowrap bg-gray-200 text-gray-900`}>Starts {shortDate(b.startDate)}</span>}
+            {b.status === 'ended' && <span className={`${tag} shrink-0 whitespace-nowrap bg-gray-200 text-gray-900`}>Ended</span>}
           </span>
           {canEdit && (
             <>

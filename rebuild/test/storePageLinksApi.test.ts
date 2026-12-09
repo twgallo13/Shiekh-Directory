@@ -209,7 +209,10 @@ describe('store links, link spots and Customer Service API (P2)', () => {
     const feed = await json(await api(`/api/public-profile/v1/stores/${storeNumber}`, PUBLIC));
     assert.equal(feed.linkGridMax, 9);
     const store = feed.stores[0];
-    assert.deepEqual(store.blocks.map((b: { id: string; status: string; order: number }) => [b.id, b.order, b.status]), [['review', 1, 'active'], ['t2', 2, 'ended'], ['t1', 3, 'active']]);
+    // Company links depend on shared settings other test files change, so check only this store's buttons.
+    const own = store.blocks.filter((b: { scope: string }) => b.scope === 'store');
+    assert.deepEqual(own.map((b: { id: string; status: string }) => [b.id, b.status]), [['review', 'active'], ['t2', 'ended'], ['t1', 'active']]);
+    assert.deepEqual(store.blocks.slice(0, 2).map((b: { id: string; order: number }) => [b.id, b.order]), [['review', 1], ['t2', 2]]);
     await db.collection('settings').doc('storePageDefaults').set({ linkGridMax: 9 }, { merge: true });
   });
 

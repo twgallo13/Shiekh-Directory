@@ -343,7 +343,7 @@
         },
         "blocks": {
           "type": "array",
-          "description": "The store's own link buttons, in page order (featured first). Omitted when the store has none. Show only status active; hide scheduled and ended. Featured only sets the order.",
+          "description": "Every button on this store's page, in page order (featured first): the review button, the shop button, company links (with this store's changes, hidden ones left out) and the store's own links. Sent only when the store changed its buttons; when it is missing, build the page from reviewUrl, magentoStoreId and companyTiles as before. Show only status active. Ignore block types you do not know.",
           "items": {
             "$ref": "#/$defs/StoreBlock"
           }
@@ -536,7 +536,12 @@
           "maxLength": 40
         },
         "type": {
-          "const": "link"
+          "enum": [
+            "link",
+            "review",
+            "shop"
+          ],
+          "description": "link = a normal button. review = the store's Google review button (same link as reviewUrl). shop = the shop button; url is null and you build the shop link from magentoStoreId as today. New types may be added; ignore ones you do not know."
         },
         "label": {
           "type": "string",
@@ -544,9 +549,12 @@
           "description": "Plain text button name."
         },
         "url": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "format": "uri",
-          "description": "https only, port 443 or none, no username or password, public host."
+          "description": "https only, port 443 or none, no username or password, public host. Null only for type shop."
         },
         "icon": {
           "enum": [
@@ -572,7 +580,7 @@
         "order": {
           "type": "integer",
           "minimum": 1,
-          "description": "Position among the store's links, 1 = first."
+          "description": "Position on the page, 1 = first."
         },
         "startDate": {
           "type": [
@@ -599,7 +607,11 @@
           "description": "Worked out from the dates and the store's time zone when the feed was built. Show only active."
         },
         "scope": {
-          "const": "store"
+          "enum": [
+            "company",
+            "store"
+          ],
+          "description": "company = a company link (possibly changed for this store); store = review, shop or a store-only link."
         },
         "source": {
           "const": "directory"

@@ -193,13 +193,27 @@
                           "magentoStoreId": "4207",
                           "blocks": [
                             {
+                              "id": "review",
+                              "type": "review",
+                              "label": "Review us",
+                              "url": "https://g.page/r/EXAMPLE9001/review",
+                              "icon": "star",
+                              "featured": true,
+                              "order": 1,
+                              "startDate": null,
+                              "endDate": null,
+                              "status": "active",
+                              "scope": "store",
+                              "source": "directory"
+                            },
+                            {
                               "id": "exFeatured1",
                               "type": "link",
                               "label": "Holiday sneaker event",
                               "url": "https://events.example.test/holiday-9001",
                               "icon": "calendar",
                               "featured": true,
-                              "order": 1,
+                              "order": 2,
                               "startDate": "2026-01-10",
                               "endDate": "2026-01-20",
                               "status": "active",
@@ -207,17 +221,31 @@
                               "source": "directory"
                             },
                             {
-                              "id": "exLink2",
-                              "type": "link",
-                              "label": "Store Instagram",
-                              "url": "https://social.example.test/store-9001",
-                              "icon": "camera",
+                              "id": "shop",
+                              "type": "shop",
+                              "label": "Shop this store",
+                              "url": null,
+                              "icon": "bag",
                               "featured": false,
-                              "order": 2,
+                              "order": 3,
                               "startDate": null,
                               "endDate": null,
                               "status": "active",
                               "scope": "store",
+                              "source": "directory"
+                            },
+                            {
+                              "id": "rewards",
+                              "type": "link",
+                              "label": "Example rewards",
+                              "url": "https://rewards.example.test/",
+                              "icon": "crown",
+                              "featured": false,
+                              "order": 4,
+                              "startDate": null,
+                              "endDate": null,
+                              "status": "active",
+                              "scope": "company",
                               "source": "directory"
                             },
                             {
@@ -227,7 +255,7 @@
                               "url": "https://events.example.test/spring-9001",
                               "icon": "star",
                               "featured": false,
-                              "order": 3,
+                              "order": 5,
                               "startDate": "2026-03-01",
                               "endDate": null,
                               "status": "scheduled",
@@ -579,13 +607,27 @@
                           "magentoStoreId": "4207",
                           "blocks": [
                             {
+                              "id": "review",
+                              "type": "review",
+                              "label": "Review us",
+                              "url": "https://g.page/r/EXAMPLE9001/review",
+                              "icon": "star",
+                              "featured": true,
+                              "order": 1,
+                              "startDate": null,
+                              "endDate": null,
+                              "status": "active",
+                              "scope": "store",
+                              "source": "directory"
+                            },
+                            {
                               "id": "exFeatured1",
                               "type": "link",
                               "label": "Holiday sneaker event",
                               "url": "https://events.example.test/holiday-9001",
                               "icon": "calendar",
                               "featured": true,
-                              "order": 1,
+                              "order": 2,
                               "startDate": "2026-01-10",
                               "endDate": "2026-01-20",
                               "status": "active",
@@ -593,17 +635,31 @@
                               "source": "directory"
                             },
                             {
-                              "id": "exLink2",
-                              "type": "link",
-                              "label": "Store Instagram",
-                              "url": "https://social.example.test/store-9001",
-                              "icon": "camera",
+                              "id": "shop",
+                              "type": "shop",
+                              "label": "Shop this store",
+                              "url": null,
+                              "icon": "bag",
                               "featured": false,
-                              "order": 2,
+                              "order": 3,
                               "startDate": null,
                               "endDate": null,
                               "status": "active",
                               "scope": "store",
+                              "source": "directory"
+                            },
+                            {
+                              "id": "rewards",
+                              "type": "link",
+                              "label": "Example rewards",
+                              "url": "https://rewards.example.test/",
+                              "icon": "crown",
+                              "featured": false,
+                              "order": 4,
+                              "startDate": null,
+                              "endDate": null,
+                              "status": "active",
+                              "scope": "company",
                               "source": "directory"
                             },
                             {
@@ -613,7 +669,7 @@
                               "url": "https://events.example.test/spring-9001",
                               "icon": "star",
                               "featured": false,
-                              "order": 3,
+                              "order": 5,
                               "startDate": "2026-03-01",
                               "endDate": null,
                               "status": "scheduled",
@@ -1361,7 +1417,7 @@
           },
           "blocks": {
             "type": "array",
-            "description": "The store's own link buttons, in page order (featured first). Omitted when the store has none. Show only status active; hide scheduled and ended. Featured only sets the order.",
+            "description": "Every button on this store's page, in page order (featured first): the review button, the shop button, company links (with this store's changes, hidden ones left out) and the store's own links. Sent only when the store changed its buttons; when it is missing, build the page from reviewUrl, magentoStoreId and companyTiles as before. Show only status active. Ignore block types you do not know.",
             "items": {
               "$ref": "#/components/schemas/StoreBlock"
             }
@@ -1598,7 +1654,12 @@
             "maxLength": 40
           },
           "type": {
-            "const": "link"
+            "enum": [
+              "link",
+              "review",
+              "shop"
+            ],
+            "description": "link = a normal button. review = the store's Google review button (same link as reviewUrl). shop = the shop button; url is null and you build the shop link from magentoStoreId as today. New types may be added; ignore ones you do not know."
           },
           "label": {
             "type": "string",
@@ -1606,9 +1667,12 @@
             "description": "Plain text button name."
           },
           "url": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uri",
-            "description": "https only, port 443 or none, no username or password, public host."
+            "description": "https only, port 443 or none, no username or password, public host. Null only for type shop."
           },
           "icon": {
             "enum": [
@@ -1634,7 +1698,7 @@
           "order": {
             "type": "integer",
             "minimum": 1,
-            "description": "Position among the store's links, 1 = first."
+            "description": "Position on the page, 1 = first."
           },
           "startDate": {
             "type": [
@@ -1661,7 +1725,11 @@
             "description": "Worked out from the dates and the store's time zone when the feed was built. Show only active."
           },
           "scope": {
-            "const": "store"
+            "enum": [
+              "company",
+              "store"
+            ],
+            "description": "company = a company link (possibly changed for this store); store = review, shop or a store-only link."
           },
           "source": {
             "const": "directory"

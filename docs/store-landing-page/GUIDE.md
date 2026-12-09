@@ -17,15 +17,18 @@ Staff names, personal contact details, notes and who changed what are never show
 
 The page reads the Directory about every 15 minutes, so a saved change can take up to about 15 minutes to appear.
 
-## Store links (Admins and Stewards)
+## Buttons on a store's page (Admins and Stewards)
 
-1. Open the store, then the **Store landing page** card, and find **Store links**.
-2. Choose **Add link**, type a name (for example "Holiday event") and a link that starts with `https://`. Pick an icon. Add start and end dates only if the link is for an event.
-3. Use the up and down arrows to change the order. **Featured** only moves a link to the front; it has no other effect.
-4. Choose **Save links**. If you leave without saving, the screen asks first.
-5. A store can have **12 buttons at most**, counting the review, shop and Shiekh buttons. The screen shows how many are left.
-6. An event link disappears by itself after the end of its end date, in the store's own time zone.
-7. Made a mistake? Choose **Undo last change** right away. Undo works only until someone saves another change.
+1. Open the store, then the **Store landing page** card. The list **Buttons on this store's page** shows every button in page order: **Review us**, **Shop this store**, the Shiekh company links, and the store's own links.
+2. Use the up and down arrows to change the order. **Featured** (★ Featured) only moves a button to the front.
+3. Choose **Edit** on a row to open its settings under it:
+   - **Company link:** tick **Hide on this store**, or type your own name, link or icon under **Change for this store**. The row is then tagged **Custom for this store** (moving it counts too). **Use company default** removes this store's change.
+   - **Store link:** name, link (starts with `https://`), icon, Featured, and optional start and end dates. **Remove** asks first.
+4. **Add a link** adds a store-only link. A store can show **12 buttons at most**, counting review, shop and company links; hidden company links do not count.
+5. The groups show where each button lands: **Shown on the page**, **Under More**, **Not showing now (dates)** and **Hidden on this store**.
+6. Choose **Save** in the bar at the bottom. If you leave without saving, the screen asks first. If someone else saved first, the screen says so; copy what you typed, then **Reload**.
+7. **Undo last change** puts back the previous buttons, until someone saves another change.
+8. An event link disappears by itself after its end date ends, in the store's own time zone.
 
 The preview shows the buttons 3 per row, how many spots are used (for example "7 of 9"), and the Customer Service row underneath.
 

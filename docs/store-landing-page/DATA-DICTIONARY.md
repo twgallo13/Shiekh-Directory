@@ -53,14 +53,14 @@ Owner of every field: the Shiekh Directory. Readers are read-only. "Omitted" mea
 | `reviewUrl` | string, https URL or null | Google hosts only (g.page, maps.app.goo.gl, Google Maps and write-a-review pages); no redirect links; 500 chars | store page settings | `null` when empty or not valid |
 | `websiteUrl` | string, https URL or null | shiekh.com or www.shiekh.com; 500 chars | store page settings | `null` when empty or not valid |
 | `magentoStoreId` | string or null | 1 to 6 digits, no leading zero | store page settings | `null` when empty or not valid |
-| `blocks[]` | array | at most 12 buttons per store in total (review, shop, company and store links together) | store links saved by an Admin or Steward | **omitted** when the store has no links of its own |
-| `blocks[].id` / `type` / `label` | string | `type` is `link`; `label` plain text, 40 chars | store link | never |
-| `blocks[].url` | string, https URL | https only, port 443 or none, no username or password, public host, 500 chars | store link | never (bad links are not saved) |
+| `blocks[]` | array | every button on the page in page order: review, shop, company links (with this store's changes; hidden ones left out) and store links; at most 12 | store buttons saved by an Admin or Steward | **omitted** until the store changes its buttons; then build the page from `reviewUrl`, `magentoStoreId` and `companyTiles` as before |
+| `blocks[].id` / `type` / `label` | string | `type` is `link`, `review` or `shop` (ignore unknown types); `label` plain text, 40 chars | store buttons | never |
+| `blocks[].url` | string, https URL, or null | https only, port 443 or none, no username or password, public host, 500 chars; **null for `shop`** (build the shop link from `magentoStoreId`) | store buttons | never for `link` and `review` |
 | `blocks[].icon` | string | `standard`, `star`, `bag`, `phone`, `calendar`, `crown`, `card`, `camera`, `returns`, `gift`, `tag`, `link` | store link | defaults to `standard` |
 | `blocks[].featured` / `order` | boolean / integer | featured links come first; `order` 1 = first | store link | never |
 | `blocks[].startDate` / `endDate` | date or null | `YYYY-MM-DD`, in the store's `timeZone`, both days included | store link | `null` = no limit |
 | `blocks[].status` | string | `scheduled`, `active`, `ended` | worked out when the feed is built; a link ends at the end of its end date in the store's time zone | never. **Show only `active`.** |
-| `blocks[].scope` / `source` | string | `store` / `directory` | fixed | never |
+| `blocks[].scope` / `source` | string | `company` or `store` / `directory` | company link or store button | never |
 
 ## Store, page off (also used when a store has no page settings yet)
 

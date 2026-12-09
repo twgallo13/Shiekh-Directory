@@ -1,6 +1,6 @@
 import { COMPANY_TILE_KEYS, COMPANY_TILE_ORDER, COMPANY_TILE_LABELS, type StorePageTileDefaults } from '../constants/storePage';
 import { savedCompanyTileUrl } from './storePageValidation';
-import { COMPANY_LINK_ICONS, DEFAULT_SHOP_LABEL, type LinkIcon } from './storePageLinks';
+import { COMPANY_LINK_ICONS, DEFAULT_REVIEW_LABEL, DEFAULT_SHOP_LABEL, type LinkIcon } from './storePageLinks';
 
 export const REVIEW_PLACEHOLDER_LABEL = 'Store review link (set on each store)';
 
@@ -43,7 +43,12 @@ export function buildCompanyButtonList(tiles: StorePageTileDefaults): CompanyBut
   return rows;
 }
 
-/** The preview shows the same list without the company links that are off (customers do not see them). */
+/**
+ * The preview shows the same list without the company links that are off (customers do not see them).
+ * The review placeholder cell uses the customer label "Review us" (Marge acceptance item 3: the preview shows only what customers see).
+ */
 export function companyPreviewRows(rows: CompanyButtonRow[]): CompanyButtonRow[] {
-  return rows.filter((r) => r.state !== 'off');
+  return rows
+    .filter((r) => r.state !== 'off')
+    .map((r) => (r.key === 'review' ? { ...r, label: DEFAULT_REVIEW_LABEL } : r));
 }

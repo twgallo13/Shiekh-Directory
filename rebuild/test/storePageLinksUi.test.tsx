@@ -383,6 +383,7 @@ describe('undo sentence (plan §4.6)', () => {
 });
 
 describe('All stores: read-only company button list (plan §4.4 line 102, smaller option)', () => {
+  afterEach(() => cleanup());
   const tiles = {
     app: { label: 'Get the app', iosUrl: null, androidUrl: null, show: false },
     rewards: { label: 'Rewards', url: 'https://www.shiekh.com/rewards', show: true },
@@ -451,8 +452,22 @@ describe('All stores: read-only company button list (plan §4.4 line 102, smalle
     const preview = screen.getAllByTestId('link-grid-preview')[0];
     const cells = within(preview).getByRole('list', { name: 'Link buttons' });
     expect(within(cells).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'Store review link (set on each store)', 'Shop this store', 'Rewards', 'Shiekh card',
+      'Review us', 'Shop this store', 'Rewards', 'Shiekh card',
     ]);
+  });
+
+  it('preview shows the customer label "Review us" in the review cell; the list row keeps the placeholder text and Locked tag (Marge item 3)', async () => {
+    stubDefaults();
+    render(<StorePageDefaultsTab getIdToken={async () => 'token'} />);
+    const list = await screen.findByTestId('company-button-list');
+    const reviewRow = within(list).getByTestId('company-row-review');
+    expect(reviewRow.textContent).toContain('Store review link (set on each store)');
+    expect(within(reviewRow).getByText('Locked')).toBeTruthy();
+    const preview = screen.getAllByTestId('link-grid-preview')[0];
+    const cells = within(preview).getByRole('list', { name: 'Link buttons' });
+    const first = within(cells).getAllByRole('listitem')[0];
+    expect(first.textContent).toBe('Review us');
+    expect(within(preview).queryByText(/set on each store/)).toBeNull();
   });
 
   it('follows unsaved edits in the company link boxes below', async () => {

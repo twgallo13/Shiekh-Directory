@@ -36,6 +36,8 @@ describe('store links, link spots and Customer Service API (P2)', () => {
   });
 
   after(async () => {
+    // Leave no store at 12 buttons: a full test store would block company links in other test files.
+    await getTestDb().collection('storePages').doc(storeId).delete();
     const ref = getTestDb().collection('settings').doc('storePageDefaults');
     if (settingsExisted && settingsBefore) await ref.set(settingsBefore);
     else await ref.delete();

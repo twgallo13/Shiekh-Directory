@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import { ButtonIcon } from './ButtonIcon';
 import { apiFetch, apiPost } from '../lib/api';
@@ -26,6 +26,10 @@ import {
   type StoreLink,
 } from '../lib/storePageLinks';
 
+export const SAVED_MESSAGE = 'Saved. Live within 15 minutes.';
+export const FEATURED_UP_REASON = 'Featured links always come first. Turn off Featured on the link above to move this above it.';
+export const FEATURED_DOWN_REASON = 'Featured links always come first. Turn off Featured on this link to move it below the others.';
+export const DATED_ROW_NOTE = 'Shows by its dates. Its spot is kept for when it shows.';
 export const SAVE_CLASH_MESSAGE = 'Someone else saved first. Reload to see their changes. Copy anything you typed before reloading.';
 
 interface StoreLinksEditorProps {
@@ -78,7 +82,13 @@ export function StoreLinksEditor(props: StoreLinksEditorProps) {
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [removeRef, setRemoveRef] = useState<string | null>(null);
+  const [savedNote, setSavedNote] = useState(false);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const [barHeight, setBarHeight] = useState(0);
   const addReasonId = useId();
+  const reasonId = useId();
+  const barRef = useRef<HTMLDivElement>(null);
+  const problemRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setDraft(saved);
@@ -87,6 +97,31 @@ export function StoreLinksEditor(props: StoreLinksEditorProps) {
 
   const isDirty = JSON.stringify(draft) !== JSON.stringify(saved);
   useAdminUnsavedChanges(isDirty);
+  const hasProblem = clash || !!error;
+
+  // R9: after Add a link, move focus to the new row's Button name.
+  useEffect(() => {
+    if (!focusId) return;
+    document.getElementById(`link-label-${focusId}`)?.focus();
+    setFocusId(null);
+  }, [focusId]);
+  // B2: a save problem is shown in the Save bar; bring it into view and move focus to it.
+  useEffect(() => {
+    if (!hasProblem || !problemRef.current) return;
+    problemRef.current.scrollIntoView?.({ block: 'nearest' });
+    problemRef.current.focus();
+  }, [hasProblem, error, clash]);
+  // R4: room at the end of the page for the fixed Save bar (phone), equal to its height.
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!isDirty || !bar) { setBarHeight(0); return; }
+    const measure = () => setBarHeight(bar.offsetHeight);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [isDirty, hasProblem]);
 
   const buttons = useMemo(() => buildButtons({
     reviewUrl, shopVisible, company, timeZone,
@@ -102,10 +137,10 @@ export function StoreLinksEditor(props: StoreLinksEditorProps) {
   const groups: { title: string; rows: StoreButton[] }[] = [
     { title: 'Shown on the page', rows: listed.filter((b) => placement.get(b.ref) === 'shown') },
     { title: 'Under More', rows: listed.filter((b) => placement.get(b.ref) === 'more') },
-    { title: 'Not showing now (dates)', rows: listed.filter((b) => b.status !== 'active') },
+    { title: 'Scheduled or ended', rows: listed.filter((b) => b.status !== 'active') },
     { title: 'Hidden on this store', rows: buttons.filter((b) => b.hidden) },
   ];
-  const previewItems: PreviewItem[] = shown.map((b) => ({ key: b.ref, label: b.label, featured: b.featured }));
+  const previewItems: PreviewItem[] = shown.filter((b) => b.label.trim()).map((b) => ({ key: b.ref, label: b.label, icon: b.icon }));
 
   const setOverride = (key: CompanyLinkKey, patch: Partial<CompanyOverride> | null) => {
     setDraft((d) => {
@@ -126,33 +161,59 @@ export function StoreLinksEditor(props: StoreLinksEditorProps) {
   const updateLink = (id: string, patch: Partial<StoreLink>) => {
     setDraft((d) => ({ ...d, links: d.links.map((l) => (l.id === id ? { ...l, ...patch } : l)) }));
   };
-  const move = (ref: string, delta: number) => {
-    const refs = listed.map((b) => b.ref);
-    const i = refs.indexOf(ref);
+  /**
+   * B1: arrows swap a button with its neighbour among the buttons customers see now.
+   * Returns the new draft, or null when the move would not change what customers see.
+   */
+  const movedDraft = (ref: string, delta: number): Draft | null => {
+    const active = shown.map((b) => b.ref);
+    const i = active.indexOf(ref);
     const j = i + delta;
-    if (i < 0 || j < 0 || j >= refs.length) return;
-    [refs[i], refs[j]] = [refs[j], refs[i]];
+    if (i < 0 || j < 0 || j >= active.length) return null;
+    [active[i], active[j]] = [active[j], active[i]];
+    let k = 0;
+    const nextListed = listed.map((b) => (b.status === 'active' ? active[k++] : b.ref));
     const hiddenRefs = buttons.filter((b) => b.hidden).map((b) => b.ref);
-    setDraft((d) => {
-      const overrides = { ...d.companyOverrides };
-      if (ref.startsWith('company:')) {
-        const key = ref.slice(8) as CompanyLinkKey;
-        overrides[key] = { ...(overrides[key] ?? {}), moved: true };
-      }
-      return { ...d, order: [...refs, ...hiddenRefs], companyOverrides: overrides };
-    });
+    const overrides = { ...draft.companyOverrides };
+    if (ref.startsWith('company:')) {
+      const key = ref.slice(8) as CompanyLinkKey;
+      overrides[key] = { ...(overrides[key] ?? {}), moved: true };
+    }
+    const next: Draft = { ...draft, order: [...nextListed, ...hiddenRefs], companyOverrides: overrides };
+    const after = shownButtons(buildButtons({
+      reviewUrl, shopVisible, company, timeZone,
+      links: next.links, order: next.order, overrides: next.companyOverrides, reviewFeatured: next.reviewFeatured,
+    })).map((b) => b.ref);
+    return after.join('|') === shown.map((b) => b.ref).join('|') ? null : next;
+  };
+  const moveState = (b: StoreButton, delta: number): { can: boolean; reason: string | null } => {
+    if (movedDraft(b.ref, delta)) return { can: true, reason: null };
+    const active = shown.map((x) => x.ref);
+    const i = active.indexOf(b.ref);
+    const neighbour = shown[i + delta];
+    if (!neighbour) return { can: false, reason: delta < 0 ? 'Already first.' : 'Already last.' };
+    if (delta < 0 && neighbour.featured && !b.featured) return { can: false, reason: FEATURED_UP_REASON };
+    if (delta > 0 && b.featured && !neighbour.featured) return { can: false, reason: FEATURED_DOWN_REASON };
+    return { can: false, reason: 'This button can\'t move that way.' };
+  };
+  const move = (ref: string, delta: number) => {
+    const next = movedDraft(ref, delta);
+    if (next) { setDraft(next); setSavedNote(false); }
   };
   const add = () => {
     if (atLimit) return;
     const id = `n${Date.now().toString(36)}`;
     setDraft((d) => ({ ...d, links: [...d.links, { id, label: '', url: 'https://', icon: 'standard', featured: false, startDate: null, endDate: null }] }));
     setEditing(`store:${id}`);
+    setFocusId(id);
+    setSavedNote(false);
   };
 
   const send = async (url: string, method: 'PUT' | 'POST', body: Record<string, unknown>, fallback: string) => {
     setSaving(true);
     setError(null);
     setClash(false);
+    setSavedNote(false);
     try {
       const response = method === 'PUT'
         ? await apiFetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -165,6 +226,7 @@ export function StoreLinksEditor(props: StoreLinksEditorProps) {
       }
       setEditing(null);
       await onSaved();
+      setSavedNote(true);
     } catch {
       setError(fallback);
     } finally {
@@ -188,8 +250,9 @@ export function StoreLinksEditor(props: StoreLinksEditorProps) {
       if (!parsed.ok) errors[`company:${key}`] = parsed.message.replace(`${key}: `, '');
     }
     setRowErrors(errors);
-    if (Object.keys(errors).length) {
-      setError('Fix the buttons marked below, then save.');
+    const count = Object.keys(errors).length;
+    if (count) {
+      setError(count === 1 ? '1 button needs a fix. It is marked in red above.' : `${count} buttons need a fix. They are marked in red above.`);
       setEditing(Object.keys(errors)[0]);
       return;
     }
@@ -282,19 +345,25 @@ export function StoreLinksEditor(props: StoreLinksEditorProps) {
   };
 
   const renderRow = (b: StoreButton) => {
-    const i = listed.findIndex((x) => x.ref === b.ref);
-    const canUp = !b.hidden && i > 0;
-    const canDown = !b.hidden && i >= 0 && i < listed.length - 1;
+    const movable = !b.hidden && b.status === 'active';
+    const up = movable ? moveState(b, -1) : { can: false, reason: null };
+    const down = movable ? moveState(b, 1) : { can: false, reason: null };
+    const canUp = up.can;
+    const canDown = down.can;
+    // A visible reason when Featured blocks the move; "Already first/last" is read to screen readers only.
+    const upReasonId = `${reasonId}-${b.ref}-up`;
+    const downReasonId = `${reasonId}-${b.ref}-down`;
     const open = editing === b.ref;
+    const rowError = rowErrors[b.ref];
     const companyKey = b.kind === 'company' ? b.ref.slice(8) as CompanyLinkKey : null;
     const overridden = companyKey ? !!draft.companyOverrides[companyKey] : false;
     return (
-      <li key={b.ref} className="rounded-lg border border-gray-200 p-2 sm:p-3" data-testid={`row-${b.ref}`}>
+      <li key={b.ref} className={`rounded-lg border p-2 sm:p-3 ${rowError ? 'border-red-500 border-2' : 'border-gray-200'}`} data-testid={`row-${b.ref}`} data-problem={rowError ? 'true' : undefined}>
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="sr-only">{LINK_ICON_LABELS[b.icon]}</span>
           <ButtonIcon icon={b.icon} />
           <span className="flex min-w-[5rem] flex-1 flex-col gap-1">
-            <span className="min-w-0 max-w-full truncate font-medium text-gray-900">{b.label || 'New link'}</span>
+            <span className="min-w-0 max-w-full font-medium text-gray-900 break-words" data-testid={`name-${b.ref}`}>{b.label || 'New link'}</span>
             {(b.featured || (b.custom && !b.hidden) || b.hidden || (b.status === 'scheduled' && !!b.startDate) || b.status === 'ended') && (
               <span className="flex min-w-0 flex-wrap gap-1" data-testid={`tags-${b.ref}`}>
                 {b.featured && <span className={`${tag} bg-amber-100 text-amber-900`}><span aria-hidden="true">★ </span>Featured</span>}
@@ -307,18 +376,27 @@ export function StoreLinksEditor(props: StoreLinksEditorProps) {
           </span>
           {canEdit && (
             <>
-              <button type="button" onClick={() => canUp && move(b.ref, -1)} aria-disabled={!canUp} aria-label={`Move ${b.label || 'link'} up`} className={`${arrow} ${canUp ? arrowOn : arrowOff}`}>
-                <ArrowUp className="w-4 h-4" aria-hidden="true" />
-              </button>
-              <button type="button" onClick={() => canDown && move(b.ref, 1)} aria-disabled={!canDown} aria-label={`Move ${b.label || 'link'} down`} className={`${arrow} ${canDown ? arrowOn : arrowOff}`}>
-                <ArrowDown className="w-4 h-4" aria-hidden="true" />
-              </button>
-              <button type="button" onClick={() => setEditing(open ? null : b.ref)} aria-expanded={open} aria-label={`Edit ${b.label || 'link'}`} className={`${arrow} px-3 border-gray-300`}>
+              {movable && (
+                <>
+                  <button type="button" onClick={() => canUp && move(b.ref, -1)} aria-disabled={!canUp} aria-describedby={up.reason ? upReasonId : undefined} aria-label={`Move ${b.label || 'link'} up`} className={`${arrow} ${canUp ? arrowOn : arrowOff}`}>
+                    <ArrowUp className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                  <button type="button" onClick={() => canDown && move(b.ref, 1)} aria-disabled={!canDown} aria-describedby={down.reason ? downReasonId : undefined} aria-label={`Move ${b.label || 'link'} down`} className={`${arrow} ${canDown ? arrowOn : arrowOff}`}>
+                    <ArrowDown className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </>
+              )}
+              <button type="button" onClick={() => setEditing(open ? null : b.ref)} aria-expanded={open} aria-label={`${open ? 'Done' : 'Edit'} ${b.label || 'link'}`} className={`${arrow} px-3 border-gray-300`}>
                 {open ? 'Done' : 'Edit'}
               </button>
             </>
           )}
         </div>
+        {canEdit && up.reason && <p id={upReasonId} className={up.reason.startsWith('Featured') ? 'mt-1 text-sm text-gray-700' : 'sr-only'}>{up.reason}</p>}
+        {canEdit && down.reason && down.reason !== up.reason && <p id={downReasonId} className={down.reason.startsWith('Featured') ? 'mt-1 text-sm text-gray-700' : 'sr-only'}>{down.reason}</p>}
+        {canEdit && down.reason && down.reason === up.reason && <span id={downReasonId} className="sr-only">{down.reason}</span>}
+        {canEdit && !movable && b.status !== 'active' && !b.hidden && <p className="mt-1 text-sm text-gray-600">{DATED_ROW_NOTE}</p>}
+        {rowError && !open && <p className="mt-1 text-sm text-red-700" data-testid={`row-error-${b.ref}`}>{rowError}</p>}
         {canEdit && open && (
           <div className="mt-3 space-y-3">
             {renderFields(b)}
@@ -338,19 +416,24 @@ export function StoreLinksEditor(props: StoreLinksEditorProps) {
     );
   };
 
+  const problem = (
+    <div role="alert" className="space-y-2">
+      {clash && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 space-y-2">
+          <p>{SAVE_CLASH_MESSAGE}</p>
+          <button type="button" onClick={() => { setClash(false); void onSaved(); }} className="py-2 px-3 border border-amber-400 rounded-lg font-medium min-h-[44px]">Reload</button>
+        </div>
+      )}
+      {error && <p className="text-sm text-red-700">{error}</p>}
+    </div>
+  );
+
   return (
     <section className="space-y-4" aria-labelledby={`store-links-${locationId}`}>
       <div className="flex items-center justify-between gap-3">
         <h4 id={`store-links-${locationId}`} className="font-medium text-gray-900">Buttons on this store's page</h4>
         {canEdit && <p className="text-sm text-gray-600">{counted} of {MAX_LINKS_PER_STORE} buttons</p>}
       </div>
-      {clash && (
-        <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 space-y-2">
-          <p>{SAVE_CLASH_MESSAGE}</p>
-          <button type="button" onClick={() => { setClash(false); void onSaved(); }} className="py-2 px-3 border border-amber-400 rounded-lg font-medium min-h-[44px]">Reload</button>
-        </div>
-      )}
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
 
       {groups.map((g) => g.rows.length > 0 && (
         <div key={g.title} className="space-y-2">
@@ -373,25 +456,34 @@ export function StoreLinksEditor(props: StoreLinksEditorProps) {
 
       <LinkGridPreview items={previewItems} max={linkGridMax} customerService={customerService} />
 
-      {canEdit && (isDirty || canUndo) && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 bg-white p-3 shadow-lg sm:static sm:z-auto sm:border-0 sm:p-0 sm:shadow-none" data-testid="save-bar">
-          <p className="mb-2 text-xs text-gray-600">Live within 15 minutes after you save.</p>
-          <div className="flex flex-wrap gap-3">
-            {isDirty && (
-              <>
-                <button type="button" onClick={save} disabled={saving} className="flex-1 sm:flex-none py-2.5 px-4 bg-blue-600 text-white rounded-lg font-medium min-h-[44px] disabled:opacity-50">Save</button>
-                <button type="button" onClick={() => { setDraft(saved); setRowErrors({}); setError(null); setEditing(null); }} className="flex-1 sm:flex-none py-2.5 px-4 border border-gray-300 rounded-lg font-medium min-h-[44px]">Cancel changes</button>
-              </>
-            )}
-            {canUndo && !isDirty && (
-              <>
-              <p className="w-full text-sm text-gray-700" data-testid="undo-sentence">{describeUndo(undoFields, 'store')}</p>
-              <button type="button" onClick={() => void send(`/api/app/store-pages/${locationId}/links/undo`, 'POST', { expectedVersion: version }, 'Couldn\'t undo the change.')} disabled={saving} className="py-2.5 px-4 border border-gray-300 rounded-lg font-medium min-h-[44px]">
-                Undo last change
-              </button>
-              </>
-            )}
+      {canEdit && savedNote && !isDirty && !hasProblem && (
+        <p role="status" className="text-sm font-medium text-green-800" data-testid="saved-status">{SAVED_MESSAGE}</p>
+      )}
+
+      {canEdit && hasProblem && !isDirty && (
+        <div ref={problemRef} tabIndex={-1} className="outline-none" data-testid="save-problem">{problem}</div>
+      )}
+
+      {canEdit && isDirty && (
+        <>
+          <div aria-hidden="true" className="sm:hidden" style={{ height: barHeight }} data-testid="save-bar-spacer" />
+          <div ref={barRef} className="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 bg-white p-3 shadow-lg sm:static sm:z-auto sm:border-0 sm:p-0 sm:shadow-none" data-testid="save-bar">
+            {hasProblem && <div ref={problemRef} tabIndex={-1} className="mb-2 outline-none" data-testid="save-problem">{problem}</div>}
+            <p className="mb-2 text-xs text-gray-600">Live within 15 minutes after you save.</p>
+            <div className="flex flex-wrap gap-3">
+              <button type="button" onClick={save} disabled={saving} className="flex-1 sm:flex-none py-2.5 px-4 bg-blue-600 text-white rounded-lg font-medium min-h-[44px] disabled:opacity-50">Save</button>
+              <button type="button" onClick={() => { setDraft(saved); setRowErrors({}); setError(null); setClash(false); setEditing(null); }} className="flex-1 sm:flex-none py-2.5 px-4 border border-gray-300 rounded-lg font-medium min-h-[44px]">Cancel changes</button>
+            </div>
           </div>
+        </>
+      )}
+
+      {canEdit && canUndo && !isDirty && (
+        <div className="space-y-2" data-testid="undo-inline">
+          <p className="text-sm text-gray-700" data-testid="undo-sentence">{describeUndo(undoFields, 'store')}</p>
+          <button type="button" onClick={() => void send(`/api/app/store-pages/${locationId}/links/undo`, 'POST', { expectedVersion: version }, 'Couldn\'t undo the change.')} disabled={saving} className="py-2.5 px-4 border border-gray-300 rounded-lg font-medium min-h-[44px]">
+            Undo last change
+          </button>
         </div>
       )}
 

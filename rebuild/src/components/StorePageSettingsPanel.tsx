@@ -11,15 +11,24 @@ interface StorePageSettingsPanelProps {
   undoFields?: string[];
   getIdToken: () => Promise<string>;
   onSaved: () => Promise<void> | void;
+  /** R5: the All stores preview follows the dropdown before Save. */
+  onMaxChange?: (max: number) => void;
 }
 
 /** Admin only (All stores): link spots and Customer Service. */
-export function StorePageSettingsPanel({ version, linkGridMax, customerService, canUndo, undoFields, getIdToken, onSaved }: StorePageSettingsPanelProps) {
+export const SETTINGS_SAVED_MESSAGE = 'Saved. Live within 15 minutes.';
+
+export function StorePageSettingsPanel({ version, linkGridMax, customerService, canUndo, undoFields, getIdToken, onSaved, onMaxChange }: StorePageSettingsPanelProps) {
   const [max, setMax] = useState(String(linkGridMax));
   const [phone, setPhone] = useState(customerService.phone);
   const [email, setEmail] = useState(customerService.email);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [savedNote, setSavedNote] = useState(false);
+
+  useEffect(() => {
+    onMaxChange?.(Number(max));
+  }, [max, onMaxChange]);
 
   useEffect(() => {
     setMax(String(linkGridMax));
@@ -33,6 +42,7 @@ export function StorePageSettingsPanel({ version, linkGridMax, customerService, 
   const send = async (url: string, body: Record<string, unknown>, fallback: string) => {
     setSaving(true);
     setError(null);
+    setSavedNote(false);
     try {
       const token = await getIdToken();
       const response = await fetch(url, {
@@ -46,6 +56,7 @@ export function StorePageSettingsPanel({ version, linkGridMax, customerService, 
         return;
       }
       await onSaved();
+      setSavedNote(true);
     } catch {
       setError(fallback);
     } finally {
@@ -74,8 +85,8 @@ export function StorePageSettingsPanel({ version, linkGridMax, customerService, 
       </div>
       {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
       <div className="grid gap-3 sm:grid-cols-3">
-        <FormField id="link-grid-max" label="Visible link spots" hint="Starts at 9.">
-          <select id="link-grid-max" value={max} onChange={(e) => setMax(e.target.value)} className={input}>
+        <FormField id="link-grid-max" label="Visible link spots" hint="Standard setting: 9.">
+          <select id="link-grid-max" value={max} onChange={(e) => { setMax(e.target.value); setSavedNote(false); }} aria-describedby="link-grid-max-effect" className={input}>
             {LINK_GRID_MAX_OPTIONS.map((n) => <option key={n} value={String(n)}>{n} spots ({n / 3} {n === 3 ? 'row' : 'rows'})</option>)}
           </select>
         </FormField>
@@ -86,15 +97,20 @@ export function StorePageSettingsPanel({ version, linkGridMax, customerService, 
           <input id="cs-email" value={email} inputMode="email" onChange={(e) => setEmail(e.target.value)} className={input} />
         </FormField>
       </div>
+      <p id="link-grid-max-effect" className="text-sm text-gray-700" data-testid="link-grid-max-effect">
+        This changes every store page.{max !== String(linkGridMax) ? ` Stores with more than ${max} links will show a More button. The preview below shows ${max} spots; nothing changes until you save.` : ''}
+      </p>
       <div className="flex flex-wrap gap-3">
-        <button type="button" onClick={save} disabled={!isDirty || saving} className="py-2.5 px-4 bg-blue-600 text-white rounded-lg font-medium min-h-[44px] disabled:opacity-50">
-          Save settings
+        <button type="button" onClick={save} disabled={!isDirty || saving} aria-describedby="settings-save-what" className="py-2.5 px-4 bg-blue-600 text-white rounded-lg font-medium min-h-[44px] disabled:opacity-50">
+          Save link spots and Customer Service
         </button>
+        <p id="settings-save-what" className="w-full text-sm text-gray-600 sm:w-auto sm:self-center">Saves only this box. The company links below have their own Save button.</p>
         {isDirty && (
           <button type="button" onClick={() => { setMax(String(linkGridMax)); setPhone(customerService.phone); setEmail(customerService.email); setError(null); }} className="py-2.5 px-4 border border-gray-300 rounded-lg font-medium min-h-[44px]">
             Cancel changes
           </button>
         )}
+        {savedNote && !isDirty && !error && <p role="status" className="w-full text-sm font-medium text-green-800" data-testid="settings-saved-status">{SETTINGS_SAVED_MESSAGE}</p>}
         {canUndo && !isDirty && (
           <p className="w-full text-sm text-gray-700" data-testid="undo-sentence">{describeUndo(undoFields, 'settings')}</p>
         )}

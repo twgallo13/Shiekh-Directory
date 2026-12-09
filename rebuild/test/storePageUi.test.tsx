@@ -189,7 +189,8 @@ describe('store page screens', () => {
     expect(await screen.findByRole('heading', { name: 'Store landing page' })).toBeTruthy();
     expect(await screen.findByText('Live')).toBeTruthy();
     expect(screen.queryByRole('switch')).toBeNull();
-    expect(screen.getByText(/Theo adds IDs Monday/)).toBeTruthy();
+    expect(screen.getByText(/It turns on the Shop this store button/)).toBeTruthy();
+    expect(screen.queryByText(/Theo adds IDs/)).toBeNull();
   });
 
   it('Admin tab has no add-tile control', async () => {
@@ -223,9 +224,24 @@ describe('store page screens', () => {
     expect(screen.getByLabelText('Default store image URL')).toBeTruthy();
     expect(screen.getByText('The image file stays at the default store image URL. Leave that field blank and the public feed omits it.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Find-a-store page URL'), { target: { value: 'http://www.shiekh.com/stores' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save store landing page defaults' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save company links' }));
     expect(screen.getByText('Link must start with https.')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('a load error offers Try again (Marge R11)', async () => {
+    api.apiGet.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) });
+    api.apiGet.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ data: pageFixture(true) }) });
+    const admin: AuthUser = { uid: 'admin', email: 'admin@test.com', role: 'Admin', displayName: 'Admin' };
+    render(
+      <MemoryRouter>
+        <StorePageCard locationId="loc-1" storeNumber="48" lifecycle="active" authUser={admin} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Couldn't load the store landing page.")).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Live')).toBeTruthy();
+    expect(screen.queryByText("Couldn't load the store landing page.")).toBeNull();
   });
 
   it('opens the store page in a new tab, and disables the link when the page is off', async () => {

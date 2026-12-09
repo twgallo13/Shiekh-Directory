@@ -210,7 +210,12 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
         )}
       </div>
 
-      {loadError && <p className="text-sm text-red-600">{loadError}</p>}
+      {loadError && (
+        <div className="space-y-2" role="alert">
+          <p className="text-sm text-red-600">{loadError}</p>
+          <button type="button" onClick={() => { setLoadError(null); void load(); }} className="py-2 px-3 border border-gray-300 rounded-lg font-medium min-h-[44px]">Try again</button>
+        </div>
+      )}
       {!page && !loadError && (
         <div className="space-y-2" aria-busy="true" data-testid="store-page-loading">
           <span className="sr-only" role="status">Loading…</span>
@@ -400,7 +405,7 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
             <p className="font-medium text-gray-900">Shop this store</p>
             {privileged ? (
               <>
-                <p className="text-gray-500">Magento store ID. Theo adds IDs Monday.</p>
+                <p className="text-gray-500">The store's ID in Magento (the online store). It turns on the Shop this store button.</p>
                 {!editingMagento ? (
                   <div className="flex items-center gap-2">
                     <p>{page.magentoStoreId || 'Not set'}</p>
@@ -430,7 +435,7 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
                       void savePatch({ magentoStoreId: magentoDraft });
                     }}
                   >
-                    <FormField id="magento-store-id" label="Magento store ID" error={magentoError || undefined} hint="Theo adds IDs Monday">
+                    <FormField id="magento-store-id" label="Magento store ID" error={magentoError || undefined} hint="Numbers only, from Magento. Leave empty if the store has none yet.">
                       <input
                         id="magento-store-id"
                         inputMode="numeric"

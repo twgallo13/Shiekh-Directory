@@ -393,7 +393,7 @@ async function writeStorePage(db: Firestore, input: WriteInput): Promise<StorePa
     const reviewUrl = input.reviewHref !== undefined ? input.reviewHref : (current?.reviewUrl ?? null);
     const websiteUrl = input.websiteHref !== undefined ? input.websiteHref : (current?.websiteUrl ?? null);
     if (reviewUrl !== (current?.reviewUrl ?? null) || nextMagento !== oldMagento) {
-      const tiles = await loadCompanyTiles(db);
+      const tiles = await loadCompanyTiles(db, tx);
       const before = storeButtonCount(current as unknown as Record<string, unknown> | null, tiles);
       const after = storeButtonCount({ ...(current ?? {}), reviewUrl, magentoStoreId: nextMagento }, tiles);
       if (after > MAX_LINKS_PER_STORE && after > before) throw linkLimitError();
@@ -496,23 +496,24 @@ export function registerStorePageDefaultRoutes(router: Router, db: Firestore): v
       const defaultImageUrl = readDefaultStoreImageUrl(req.body?.defaultStoreImageUrl);
       if (defaultImageUrl.action === 'invalid') return errorBody(res, 400, 'invalid_url', defaultImageUrl.message);
 
-      // 12-button cap: turning on a company link must not push any store past 12.
-      const oldTiles = await loadCompanyTiles(db);
-      const pages = await db.collection('storePages').get();
-      const over = pages.docs.filter((doc) => {
-        const data = doc.data();
-        const after = storeButtonCount(data, parsed.tiles);
-        return after > MAX_LINKS_PER_STORE && after > storeButtonCount(data, oldTiles);
-      }).length;
-      if (over > 0) {
-        return errorBody(res, 409, 'link_limit', `Turning this on would put ${over} ${over === 1 ? 'store' : 'stores'} over ${MAX_LINKS_PER_STORE} buttons. Those stores must remove or hide a button first.`);
-      }
       const saved = await db.runTransaction(async (tx) => {
         const ref = db.collection('settings').doc('storePageDefaults');
         const snap = await tx.get(ref);
         const currentVersion = snap.exists ? Number(snap.data()?.version ?? 0) : 0;
         if (currentVersion !== expectedVersion) {
           throw new HttpError(409, 'version_conflict', 'Store landing page defaults were updated. Reload and try again.');
+        }
+        // 12-button cap, read inside the transaction: turning on a company link must not push any store past 12.
+        const oldParsed = snap.exists ? validateStorePageTiles(snap.data()?.tiles) : null;
+        const oldTiles = oldParsed?.ok ? oldParsed.tiles : EMPTY_STORE_PAGE_TILES;
+        const pages = await tx.get(db.collection('storePages'));
+        const over = pages.docs.filter((doc) => {
+          const data = doc.data();
+          const after = storeButtonCount(data, parsed.tiles);
+          return after > MAX_LINKS_PER_STORE && after > storeButtonCount(data, oldTiles);
+        }).length;
+        if (over > 0) {
+          throw new HttpError(409, 'link_limit', `Turning this on would put ${over} ${over === 1 ? 'store' : 'stores'} over ${MAX_LINKS_PER_STORE} buttons. Those stores must remove or hide a button first.`);
         }
         const current = snap.data();
         const previousFind = typeof current?.findStoreUrl === 'string' ? current.findStoreUrl : null;

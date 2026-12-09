@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Headphones } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp, Headphones } from 'lucide-react';
 import { Dialog } from './Dialog';
-import { gridLayout, type CustomerService } from '../lib/storePageLinks';
+import { ButtonIcon } from './ButtonIcon';
+import { gridLayout, type CustomerService, type LinkIcon } from '../lib/storePageLinks';
 
+/** What the customer sees on one tile: its icon and its name. No staff tags and no Featured star (QR v4). */
 export interface PreviewItem {
   key: string;
   label: string;
-  featured?: boolean;
+  icon?: LinkIcon;
 }
 
 interface LinkGridPreviewProps {
@@ -15,11 +17,13 @@ interface LinkGridPreviewProps {
   customerService: CustomerService;
 }
 
-function PreviewCell({ item, className }: { item: PreviewItem; className: string }) {
+const bubble = 'flex h-12 w-12 items-center justify-center rounded-xl border border-gray-200 bg-white';
+
+function PreviewCell({ item }: { item: PreviewItem }) {
   return (
-    <li className={`${className} flex-col`}>
-      <span>{item.label}</span>
-      {item.featured && <span className="text-xs text-amber-800"><span aria-hidden="true">★ </span>Featured</span>}
+    <li className="flex flex-col items-center gap-1 text-center" data-testid="preview-tile">
+      <span className={bubble} data-testid={`preview-icon-${item.icon ?? 'standard'}`}><ButtonIcon icon={item.icon ?? 'standard'} size="lg" /></span>
+      <span className="text-xs font-medium text-gray-900 break-words">{item.label}</span>
     </li>
   );
 }
@@ -34,7 +38,8 @@ export function LinkGridPreview({ items, max, customerService }: LinkGridPreview
   const first = layout.hasMore ? items.slice(0, layout.shown) : items;
   const rest = layout.hasMore ? items.slice(layout.shown) : [];
 
-  const cell = 'flex items-center justify-center text-center rounded-lg border border-gray-200 bg-white px-2 py-3 text-sm text-gray-900 min-h-[56px]';
+  const toggle = 'flex w-full flex-col items-center gap-1 text-center text-xs font-medium text-gray-900 min-h-[44px]';
+  const toggleBubble = 'flex h-12 w-12 items-center justify-center rounded-xl border border-dashed border-gray-400 bg-gray-100';
 
   return (
     <div className="space-y-3" data-testid="link-grid-preview">
@@ -44,21 +49,23 @@ export function LinkGridPreview({ items, max, customerService }: LinkGridPreview
           {used} of {layout.max}
         </p>
       </div>
-      <ul className="grid grid-cols-3 gap-2" aria-label="Link buttons">
-        {first.map((item) => <PreviewCell key={item.key} item={item} className={cell} />)}
+      <ul className="grid grid-cols-3 gap-x-2 gap-y-3 rounded-lg bg-gray-50 p-3" aria-label="Link buttons">
+        {first.map((item) => <PreviewCell key={item.key} item={item} />)}
         {layout.hasMore && !expanded && (
           <li>
-            <button type="button" onClick={() => setExpanded(true)} className={`${cell} w-full gap-1`} aria-expanded="false">
-              More <ChevronDown className="w-4 h-4" aria-hidden="true" />
+            <button type="button" onClick={() => setExpanded(true)} className={toggle} aria-expanded="false">
+              <span className={toggleBubble}><ChevronDown className="w-6 h-6" aria-hidden="true" /></span>
+              More
               <span className="sr-only">({layout.hidden} more links)</span>
             </button>
           </li>
         )}
-        {expanded && rest.map((item) => <PreviewCell key={item.key} item={item} className={cell} />)}
+        {expanded && rest.map((item) => <PreviewCell key={item.key} item={item} />)}
         {expanded && (
           <li>
-            <button type="button" onClick={() => setExpanded(false)} className={`${cell} w-full gap-1`} aria-expanded="true">
-              Less <ChevronUp className="w-4 h-4" aria-hidden="true" />
+            <button type="button" onClick={() => setExpanded(false)} className={toggle} aria-expanded="true">
+              <span className={toggleBubble}><ChevronUp className="w-6 h-6" aria-hidden="true" /></span>
+              Less
             </button>
           </li>
         )}
@@ -67,10 +74,14 @@ export function LinkGridPreview({ items, max, customerService }: LinkGridPreview
         ref={rowRef}
         type="button"
         onClick={() => setSheetOpen(true)}
-        className="w-full flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-gray-50 py-3 font-medium text-gray-900 min-h-[48px]"
+        className="w-full flex items-center gap-3 rounded-lg border border-gray-300 bg-white px-3 py-3 text-left text-gray-900 min-h-[48px]"
       >
-        <Headphones className="w-4 h-4" aria-hidden="true" />
-        Customer Service
+        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100"><Headphones className="w-5 h-5" aria-hidden="true" /></span>
+        <span className="flex-1">
+          <span className="block font-medium">Customer Service</span>
+          <span className="block text-xs text-gray-600">Call or email us</span>
+        </span>
+        <ChevronRight className="w-4 h-4 text-gray-500" aria-hidden="true" />
       </button>
       <Dialog
         isOpen={sheetOpen}

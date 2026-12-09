@@ -1,5 +1,5 @@
 import type { Request, Response, Router } from 'express';
-import type { Firestore } from 'firebase-admin/firestore';
+import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import type { AuthUser, Location } from '../../src/types';
 import { COMPANY_TILE_KEYS, EMPTY_STORE_PAGE_TILES } from '../../src/constants/storePage';
 import { parseExpectedVersion, savedCompanyTileUrl, validateStorePageTiles } from '../../src/lib/storePageValidation';
@@ -38,6 +38,13 @@ function asJson(value: unknown): string {
   return JSON.stringify(value ?? null);
 }
 
+/** Audit old/new values are size-capped (plan §4.6). Longer values keep the start and say they were cut. */
+export const AUDIT_VALUE_MAX = 8000;
+export function capAuditValue(value: string | number | null): string | number | null {
+  if (typeof value !== 'string' || value.length <= AUDIT_VALUE_MAX) return value;
+  return `${value.slice(0, AUDIT_VALUE_MAX)}… (cut, ${value.length} characters in total)`;
+}
+
 function auditDoc(
   authUser: AuthUser,
   entityId: string,
@@ -58,7 +65,7 @@ function auditDoc(
     entityType: 'store-page' as const,
     entityId,
     entityName,
-    changes,
+    changes: changes.map((c) => ({ field: c.field, oldValue: capAuditValue(c.oldValue), newValue: capAuditValue(c.newValue) })),
     previousVersion,
     newVersion,
   };
@@ -73,8 +80,10 @@ export function companyDefaults(tiles: StorePageTileDefaults): CompanyLinkDefaul
   }));
 }
 
-export async function loadCompanyTiles(db: Firestore): Promise<StorePageTileDefaults> {
-  const snap = await db.collection('settings').doc('storePageDefaults').get();
+/** Pass the transaction so the 12-button cap reads the company buttons inside it (a company change at the same moment makes one of the two retry). */
+export async function loadCompanyTiles(db: Firestore, tx?: Transaction): Promise<StorePageTileDefaults> {
+  const ref = db.collection('settings').doc('storePageDefaults');
+  const snap = tx ? await tx.get(ref) : await ref.get();
   const parsed = snap.exists ? validateStorePageTiles(snap.data()?.tiles) : null;
   return parsed?.ok ? parsed.tiles : EMPTY_STORE_PAGE_TILES;
 }
@@ -110,6 +119,17 @@ export function linkLimitError(): HttpError {
 export function readStoredLinks(raw: unknown): StoreLink[] {
   const parsed = validateStoreLinks(Array.isArray(raw) ? raw : []);
   return parsed.ok ? parsed.links : [];
+}
+
+/** True when the page has saved links that fail today's check. Saving or undoing then would write [] over them. */
+export function storedLinksInvalid(raw: unknown): boolean {
+  if (raw === undefined || raw === null) return false;
+  if (!Array.isArray(raw)) return true;
+  return raw.length > 0 && !validateStoreLinks(raw).ok;
+}
+
+export function storedLinksError(): HttpError {
+  return new HttpError(409, 'stored_links_invalid', 'This store\'s saved links could not be read, so nothing was changed. Ask an Admin to check this store\'s links before making changes.');
 }
 
 export const LAYOUT_FIELDS = ['links', 'order', 'companyOverrides', 'reviewFeatured'];
@@ -171,6 +191,7 @@ export function registerStoreLinkRoutes(router: Router, db: Firestore): void {
         if (currentVersion !== expectedVersion) {
           throw new HttpError(409, 'version_conflict', 'This store landing page was updated. Reload and try again.');
         }
+        if (storedLinksInvalid(current?.links)) throw storedLinksError();
         const oldLayout = readLayout(current);
         const nextLayout: Layout = {
           links: parsed && parsed.ok ? parsed.links : oldLayout.links,
@@ -178,7 +199,7 @@ export function registerStoreLinkRoutes(router: Router, db: Firestore): void {
           companyOverrides: overrides && overrides.ok ? overrides.overrides : oldLayout.companyOverrides,
           reviewFeatured: typeof body.reviewFeatured === 'boolean' ? body.reviewFeatured : oldLayout.reviewFeatured,
         };
-        const tiles = await loadCompanyTiles(db);
+        const tiles = await loadCompanyTiles(db, tx);
         if (storeButtonCount({ ...(current ?? {}), ...nextLayout }, tiles) > MAX_LINKS_PER_STORE) throw linkLimitError();
         const now = new Date().toISOString();
         const nextVersion = currentVersion + 1;
@@ -230,13 +251,14 @@ export function registerStoreLinkRoutes(router: Router, db: Firestore): void {
         if (!last || !last.fields?.some((f) => LAYOUT_FIELDS.includes(f)) || last.newVersion !== currentVersion) {
           throw new HttpError(409, 'nothing_to_undo', 'There is no recent button change to undo.');
         }
+        if (storedLinksInvalid(current?.links) || storedLinksInvalid((last.oldValues as Record<string, unknown> | undefined)?.links)) throw storedLinksError();
         const nowLayout = readLayout(current);
         const oldLayout = readLayout(last.oldValues as Record<string, unknown>);
         const restored: Layout = { ...nowLayout };
         for (const f of last.fields) {
           if (LAYOUT_FIELDS.includes(f)) (restored as unknown as Record<string, unknown>)[f] = oldLayout[f as keyof Layout];
         }
-        const tiles = await loadCompanyTiles(db);
+        const tiles = await loadCompanyTiles(db, tx);
         if (storeButtonCount({ ...(current ?? {}), ...restored }, tiles) > MAX_LINKS_PER_STORE) throw linkLimitError();
         const now = new Date().toISOString();
         const nextVersion = currentVersion + 1;

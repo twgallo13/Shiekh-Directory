@@ -7,7 +7,8 @@ const ICON_GLYPHS: Record<LinkIcon, typeof Star> = {
 };
 
 /** The button's chosen icon (plan §4.5 row summary: icon, name, tags). The name is read by screen readers separately. */
-export function ButtonIcon({ icon }: { icon: LinkIcon }) {
+export function ButtonIcon({ icon, size = 'sm' }: { icon: LinkIcon; size?: 'sm' | 'lg' }) {
   const Glyph = ICON_GLYPHS[icon] ?? Link2;
-  return <Glyph className="h-4 w-4 shrink-0 text-gray-500" aria-hidden="true" data-testid={`icon-${icon}`} />;
+  const cls = size === 'lg' ? 'h-6 w-6 shrink-0 text-gray-900' : 'h-4 w-4 shrink-0 text-gray-500';
+  return <Glyph className={cls} aria-hidden="true" data-testid={size === 'lg' ? undefined : `icon-${icon}`} strokeWidth={size === 'lg' ? 1.75 : 2} />;
 }

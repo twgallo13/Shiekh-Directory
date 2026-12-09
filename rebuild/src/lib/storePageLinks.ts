@@ -79,6 +79,7 @@ export function validateLinkUrl(raw: unknown): { ok: true; href: string } | { ok
   if (url.protocol !== 'https:') return { ok: false, message: 'Link must start with https://' };
   if (url.username || url.password) return { ok: false, message: 'Link cannot include a username or password.' };
   if (url.port && url.port !== '443') return { ok: false, message: 'Link cannot use a special port.' };
+  if (url.hostname.endsWith('.')) return { ok: false, message: 'Link must point to a public website.' };
   if (isPrivateHost(url.hostname)) return { ok: false, message: 'Link must point to a public website.' };
   if (url.href.length > MAX_URL) return { ok: false, message: `Link must be ${MAX_URL} characters or less.` };
   return { ok: true, href: url.href };
@@ -178,7 +179,7 @@ export function validateCustomerService(
   return { ok: true, value: { phone, email } };
 }
 
-/** Readers: missing values fall back to the default email and an empty phone (email only). */
+/** Readers: a missing or invalid value falls back to the default phone (1-888-574-4354) and email (support@shiekh.com). A saved empty phone means email only. */
 export function resolveCustomerService(raw: unknown): CustomerService {
   const parsed = raw === undefined ? null : validateCustomerService(raw);
   if (parsed && parsed.ok) return parsed.value;

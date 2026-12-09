@@ -2,6 +2,8 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { getTestDb, seedTestHierarchy, seedTestLocation, seedTestUsers } from './testHelpers';
 import { API_BASE, api } from './storePageHttp';
+import { hashSessionId } from '../server/services/tokenAuth';
+import { AUDIT_VALUE_MAX, capAuditValue } from '../server/storePage/linkRoutes';
 
 const PUBLIC = 'test-api-token-public-profile';
 const link = (n: number, extra: Record<string, unknown> = {}) => ({ id: `t${n}`, label: `Test link ${n}`, url: `https://events.example.test/${n}`, ...extra });
@@ -131,6 +133,79 @@ describe('store links, link spots and Customer Service API (P2)', () => {
     const again = await api(`/api/app/store-pages/${storeId}/links/undo`, 'test-token-admin', { method: 'POST', body: JSON.stringify({ expectedVersion: v + 2 }) });
     assert.equal(again.status, 409);
     assert.equal((await json(again)).error.code, 'nothing_to_undo');
+  });
+
+  it('refuses save and undo with 409 stored_links_invalid when saved links cannot be read, and never writes [] back (Frink R2)', async () => {
+    const db = getTestDb();
+    assert.equal((await putLinks('test-token-admin', [link(1), link(2)])).status, 200);
+    const ref = db.collection('storePages').doc(storeId);
+    const bad = [{ id: 't1', label: 'Test link 1', url: 'http://old-rule.example.test/1' }, link(2)];
+    await ref.update({ links: bad });
+    const v = await pageVersion();
+    // Save that changes only the order or Featured: refused, links untouched.
+    for (const extra of [{ order: ['shop', 'review'] }, { reviewFeatured: false }]) {
+      const res = await api(`/api/app/store-pages/${storeId}/links`, 'test-token-admin', {
+        method: 'PUT', body: JSON.stringify({ expectedVersion: v, ...extra }),
+      });
+      assert.equal(res.status, 409, JSON.stringify(extra));
+      const body = await json(res);
+      assert.equal(body.error.code, 'stored_links_invalid');
+      assert.match(body.error.message, /could not be read, so nothing was changed/);
+    }
+    assert.deepEqual((await ref.get()).data()?.links, bad, 'links are left as they were, not emptied');
+    // Undo while the current links cannot be read: refused.
+    await ref.update({ lastChange: { fields: ['order'], oldValues: { links: [link(1)], order: [] }, newVersion: v, by: 'test', at: new Date().toISOString() } });
+    const undo = await api(`/api/app/store-pages/${storeId}/links/undo`, 'test-token-admin', { method: 'POST', body: JSON.stringify({ expectedVersion: v }) });
+    assert.equal(undo.status, 409);
+    assert.equal((await json(undo)).error.code, 'stored_links_invalid');
+    assert.deepEqual((await ref.get()).data()?.links, bad);
+    // Undo whose saved old links cannot be read: refused too.
+    await ref.update({ links: [link(1)], lastChange: { fields: ['links'], oldValues: { links: bad }, newVersion: v, by: 'test', at: new Date().toISOString() } });
+    const undo2 = await api(`/api/app/store-pages/${storeId}/links/undo`, 'test-token-admin', { method: 'POST', body: JSON.stringify({ expectedVersion: v }) });
+    assert.equal(undo2.status, 409);
+    assert.equal((await json(undo2)).error.code, 'stored_links_invalid');
+    assert.deepEqual((await ref.get()).data()?.links, [link(1)]);
+    assert.equal(Number((await ref.get()).data()?.version), v, 'nothing was written');
+    await ref.update({ lastChange: null });
+  });
+
+  it('edit and undo routes refuse a Store session, Viewer and Steward undo of settings, and an app key (Frink O3)', async () => {
+    const db = getTestDb();
+    const sessionId = `p2-session-${suffix}`;
+    await db.collection('storeSessions').doc(hashSessionId(sessionId)).set({
+      locationId: storeId, storeNumber, email: 'store-session@example.test', revoked: false,
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    });
+    try {
+      const v = await pageVersion();
+      const session = `StoreSession ${sessionId}`;
+      assert.equal((await putLinks(session, [link(1)], v)).status, 403, 'store session: links');
+      assert.equal((await api(`/api/app/store-pages/${storeId}/links/undo`, session, { method: 'POST', body: JSON.stringify({ expectedVersion: v }) })).status, 403, 'store session: undo');
+      assert.equal((await api(`/api/app/store-pages/${storeId}/links/undo`, 'test-token-viewer', { method: 'POST', body: JSON.stringify({ expectedVersion: v }) })).status, 403, 'viewer: undo');
+      const sv = await settingsVersion();
+      for (const token of ['test-token-viewer', 'test-token-steward', session]) {
+        const res = await api('/api/app/admin/store-page-settings/undo', token, { method: 'POST', body: JSON.stringify({ expectedVersion: sv }) });
+        assert.equal(res.status, 403, `${token}: settings undo`);
+      }
+      for (const [method, path] of [['PUT', `/api/app/store-pages/${storeId}/links`], ['POST', `/api/app/store-pages/${storeId}/links/undo`], ['PUT', '/api/app/admin/store-page-settings'], ['POST', '/api/app/admin/store-page-settings/undo']] as const) {
+        const res = await api(path, PUBLIC, { method, body: JSON.stringify({ expectedVersion: v, links: [link(1)] }) });
+        assert.ok(res.status === 401 || res.status === 403, `app key on ${method} ${path}: ${res.status}`);
+      }
+      assert.equal(Number((await db.collection('storePages').doc(storeId).get()).data()?.version), v, 'nothing was written');
+    } finally {
+      await db.collection('storeSessions').doc(hashSessionId(sessionId)).delete();
+    }
+  });
+
+  it('audit old and new values are size-capped (Frink O5, plan §4.6)', () => {
+    assert.equal(capAuditValue('short'), 'short');
+    assert.equal(capAuditValue(5), 5);
+    assert.equal(capAuditValue(null), null);
+    const long = 'x'.repeat(AUDIT_VALUE_MAX + 50);
+    const capped = capAuditValue(long) as string;
+    assert.ok(capped.length < long.length);
+    assert.ok(capped.startsWith('x'.repeat(100)));
+    assert.match(capped, new RegExp(`cut, ${long.length} characters in total`));
   });
 
   it('undo is refused once something newer was saved', async () => {

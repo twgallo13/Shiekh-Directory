@@ -33,6 +33,8 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savedNote, setSavedNote] = useState(false);
+  const [previewMax, setPreviewMax] = useState<number | null>(null);
 
   const isDirty = Boolean(defaults && draft && (
     JSON.stringify(draft) !== JSON.stringify(defaults.tiles)
@@ -84,6 +86,7 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
     if (!defaults || !draft) return;
     setSaving(true);
     setError(null);
+    setSavedNote(false);
     try {
       const token = await getIdToken();
       const response = await fetch('/api/app/admin/store-page-defaults', {
@@ -103,6 +106,7 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
       }
       setConfirming(false);
       await load();
+      setSavedNote(true);
     } catch {
       setError('Couldn\'t save store landing page defaults.');
     } finally {
@@ -139,7 +143,12 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
   };
 
   if (!draft || !defaults) {
-    return <p className="text-sm text-gray-600">{error || 'Loading store landing page defaults...'}</p>;
+    return (
+      <div className="space-y-2">
+        <p className="text-sm text-gray-600" role={error ? 'alert' : undefined}>{error || 'Loading store landing page defaults...'}</p>
+        {error && <button type="button" onClick={() => void load()} className="py-2 px-3 border border-gray-300 rounded-lg font-medium min-h-[44px]">Try again</button>}
+      </div>
+    );
   }
 
   return (
@@ -157,8 +166,9 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
         undoFields={defaults.undoFields}
         getIdToken={getIdToken}
         onSaved={refreshSettings}
+        onMaxChange={setPreviewMax}
       />
-      <CompanyButtonList tiles={draft} linkGridMax={defaults.linkGridMax ?? 9} customerService={defaults.customerService ?? CS_FALLBACK} />
+      <CompanyButtonList tiles={draft} linkGridMax={previewMax ?? defaults.linkGridMax ?? 9} customerService={defaults.customerService ?? CS_FALLBACK} />
       <div className="space-y-4">
         <div className="border border-gray-200 rounded-lg p-3 space-y-2">
           <label className="block text-sm text-gray-700" htmlFor="find-store-url">Find-a-store page URL</label>
@@ -201,7 +211,7 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
           return (
             <div key={key} className="border border-gray-200 rounded-lg p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="font-medium text-gray-900">{COMPANY_TILE_LABELS[key]}</h3>
+                <h3 className="font-medium text-gray-900">{defaults.tiles[key]?.label || COMPANY_TILE_LABELS[key]}</h3>
                 <span className="inline-flex items-center gap-1 text-sm text-gray-500">
                   <Lock className="w-4 h-4" aria-hidden="true" />
                   Company link
@@ -239,6 +249,7 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
                 <input
                   type="checkbox"
                   checked={row.show}
+                  className="w-5 h-5"
                   onChange={(event) => update(key, 'show', event.target.checked)}
                   aria-label={`Show ${COMPANY_TILE_LABELS[key]}`}
                 />
@@ -255,14 +266,17 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
       <button
         type="button"
         onClick={requestSave}
+        aria-describedby="defaults-save-what"
         className="min-h-[44px] px-4 rounded-lg bg-blue-600 text-white font-medium"
       >
-        Save store landing page defaults
+        Save company links
       </button>
+      <p id="defaults-save-what" className="text-sm text-gray-600">Saves the six company links, the Find-a-store page URL and the default store image URL. Link spots and Customer Service are saved in their own box above.</p>
+      {savedNote && !isDirty && !error && <p role="status" className="text-sm font-medium text-green-800" data-testid="defaults-saved-status">Saved. Live within 15 minutes.</p>}
       <Dialog
         isOpen={confirming}
         onClose={() => setConfirming(false)}
-        title="Save store landing page defaults"
+        title="Save company links"
         size="sm"
         footer={
           <div className="flex gap-3">

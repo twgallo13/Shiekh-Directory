@@ -58,6 +58,14 @@ describe('store page links: link check (same as Dynamic QR, https only)', () => 
     ];
     for (const url of bad) assert.equal(validateLinkUrl(url).ok, false, String(url));
   });
+  it('refuses hosts that end in a dot (Frink O1), such as localhost. and private names', () => {
+    for (const url of ['https://localhost./', 'https://printer.local./', 'https://intranet./', 'https://metadata.google.internal./', 'https://www.example.test./a']) {
+      const r = validateLinkUrl(url);
+      assert.equal(r.ok, false, url);
+      if (!r.ok) assert.equal(r.message, 'Link must point to a public website.');
+    }
+    assert.equal(validateLinkUrl('https://www.example.test/a.').ok, true, 'a dot in the path is fine');
+  });
 });
 
 describe('store page links: list validation', () => {

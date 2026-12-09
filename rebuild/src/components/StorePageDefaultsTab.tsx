@@ -5,6 +5,7 @@ import { validateDefaultStoreImageUrl, validateFindStoreUrl } from '../lib/store
 import { Dialog } from './Dialog';
 import { useAdminUnsavedChanges } from './admin/AdminUnsavedChanges';
 import { StorePageSettingsPanel } from './StorePageSettingsPanel';
+import { CompanyButtonList } from './CompanyButtonList';
 import type { CustomerService } from '../lib/storePageLinks';
 
 interface DefaultsPayload {
@@ -157,6 +158,7 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
         getIdToken={getIdToken}
         onSaved={refreshSettings}
       />
+      <CompanyButtonList tiles={draft} linkGridMax={defaults.linkGridMax ?? 9} customerService={defaults.customerService ?? CS_FALLBACK} />
       <div className="space-y-4">
         <div className="border border-gray-200 rounded-lg p-3 space-y-2">
           <label className="block text-sm text-gray-700" htmlFor="find-store-url">Find-a-store page URL</label>

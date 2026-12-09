@@ -5,6 +5,8 @@ import { LinkGridPreview } from '../src/components/LinkGridPreview';
 import { StoreLinksEditor } from '../src/components/StoreLinksEditor';
 import { StorePageSettingsPanel } from '../src/components/StorePageSettingsPanel';
 import type { StoreLink } from '../src/lib/storePageLinks';
+import { StorePageDefaultsTab } from '../src/components/StorePageDefaultsTab';
+import { buildCompanyButtonList, companyPreviewRows } from '../src/lib/companyButtonList';
 
 const api = vi.hoisted(() => ({ apiFetch: vi.fn(), apiPost: vi.fn() }));
 vi.mock('../src/lib/api', () => ({
@@ -377,5 +379,89 @@ describe('undo sentence (plan §4.6)', () => {
     cleanup();
     render(<StorePageSettingsPanel version={4} linkGridMax={9} customerService={cs} canUndo getIdToken={async () => 't'} onSaved={vi.fn()} />);
     expect(screen.getByTestId('undo-sentence').textContent).toBe('Undo will put back these settings as they were before your last save.');
+  });
+});
+
+describe('All stores: read-only company button list (plan §4.4 line 102, smaller option)', () => {
+  const tiles = {
+    app: { label: 'Get the app', iosUrl: null, androidUrl: null, show: false },
+    rewards: { label: 'Rewards', url: 'https://www.shiekh.com/rewards', show: true },
+    instagram: { label: 'Instagram', url: 'https://www.instagram.com/example', show: false },
+    launch: { label: 'Launch calendar', url: null, show: true },
+    card: { label: 'Shiekh card', url: 'https://www.shiekh.com/card', show: true },
+    returns: { label: 'Returns', url: null, show: false },
+  } as const;
+
+  const stubDefaults = (t: unknown = tiles) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      data: {
+        version: 3, updatedAt: null, tiles: t, findStoreUrl: null, defaultStoreImageUrl: null, linkGridMax: 9,
+        customerService: { phone: '1-555-555-0100', email: 'support@example.test' }, canUndoSettings: false,
+        defaultImage: { source: 'dynamic-qr', label: 'Company default image · Set by Shiekh' },
+      },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+  };
+
+  it('builds the review placeholder, shop, then the six tiles in the fixed COMPANY_TILE_ORDER', () => {
+    const rows = buildCompanyButtonList(structuredClone(tiles) as never);
+    expect(rows.map((r) => r.key)).toEqual(['review', 'shop', 'app', 'rewards', 'instagram', 'launch', 'card', 'returns']);
+    expect(rows[0].label).toBe('Store review link (set on each store)');
+    expect(rows[1].label).toBe('Shop this store');
+    expect(rows[0].locked && rows[1].locked).toBe(true);
+  });
+
+  it('marks a company link On only when it is shown and has a saved link', () => {
+    const rows = buildCompanyButtonList(structuredClone(tiles) as never);
+    const state = Object.fromEntries(rows.map((r) => [r.key, r.state]));
+    expect(state).toMatchObject({ rewards: 'on', card: 'on', instagram: 'off', app: 'off', returns: 'off', launch: 'off' });
+    const note = Object.fromEntries(rows.map((r) => [r.key, r.note]));
+    expect(note.launch).toBe('No link saved yet');
+    expect(note.instagram).toBe('Turned off');
+    expect(note.app).toBe('Turned off, and no link saved yet');
+  });
+
+  it('the app tile is On when it has only a Google Play link', () => {
+    const t = structuredClone(tiles) as Record<string, Record<string, unknown>>;
+    t.app = { label: 'Get the app', iosUrl: null, androidUrl: 'https://play.google.com/store/apps/example', show: true };
+    const rows = buildCompanyButtonList(t as never);
+    expect(rows.find((r) => r.key === 'app')?.state).toBe('on');
+  });
+
+  it('the preview is drawn from the same list and leaves out the off company links', () => {
+    const rows = buildCompanyButtonList(structuredClone(tiles) as never);
+    expect(companyPreviewRows(rows).map((r) => r.key)).toEqual(['review', 'shop', 'rewards', 'card']);
+  });
+
+  it('renders the list and matching preview on All stores, with no reorder or Featured controls', async () => {
+    stubDefaults();
+    render(<StorePageDefaultsTab getIdToken={async () => 'token'} />);
+    const list = await screen.findByTestId('company-button-list');
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows.map((r) => r.getAttribute('data-testid'))).toEqual([
+      'company-row-review', 'company-row-shop', 'company-row-app', 'company-row-rewards',
+      'company-row-instagram', 'company-row-launch', 'company-row-card', 'company-row-returns',
+    ]);
+    expect(within(list).getByText('Store review link (set on each store)')).toBeTruthy();
+    expect(within(list).getAllByText('Locked').length).toBe(1);
+    expect(within(list).getAllByText('On').length).toBe(2);
+    expect(within(list).getAllByText('Off').length).toBe(4);
+    // Read-only: no arrow buttons, no Edit, no Featured tag in this list.
+    expect(within(list).queryAllByRole('button').length).toBe(0);
+    expect(within(list).queryByText(/Featured/)).toBeNull();
+    const preview = screen.getAllByTestId('link-grid-preview')[0];
+    const cells = within(preview).getByRole('list', { name: 'Link buttons' });
+    expect(within(cells).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Store review link (set on each store)', 'Shop this store', 'Rewards', 'Shiekh card',
+    ]);
+  });
+
+  it('follows unsaved edits in the company link boxes below', async () => {
+    stubDefaults();
+    render(<StorePageDefaultsTab getIdToken={async () => 'token'} />);
+    const list = await screen.findByTestId('company-button-list');
+    fireEvent.click(screen.getAllByLabelText('Show Return policy')[0]);
+    expect(within(list).getByTestId('company-row-returns').textContent).toContain('No link saved yet');
+    fireEvent.change(document.getElementById('tile-rewards-label') as HTMLInputElement, { target: { value: 'Rewards club' } });
+    expect(within(list).getByTestId('company-row-rewards').textContent).toContain('Rewards club');
   });
 });

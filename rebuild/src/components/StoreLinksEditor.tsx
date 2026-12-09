@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Calendar, Camera, CreditCard, Crown, Gift, Link2, ShoppingBag, Smartphone, Star, Tag, Trash2, Undo2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
+import { ButtonIcon } from './ButtonIcon';
 import { apiFetch, apiPost } from '../lib/api';
 import { Dialog, FormField } from './Dialog';
 import { useAdminUnsavedChanges } from './admin/AdminUnsavedChanges';
@@ -64,17 +65,6 @@ const arrowOn = 'border-gray-300 text-gray-800 bg-white';
 const arrowOff = 'border-gray-200 text-gray-400 bg-gray-100 cursor-not-allowed';
 // Tags wrap their text instead of being cut off (max-w-full + normal wrapping); they never use whitespace-nowrap.
 const tag = 'inline-flex max-w-full items-center rounded px-1.5 py-0.5 text-xs font-medium break-words';
-
-const ICON_GLYPHS: Record<LinkIcon, typeof Star> = {
-  standard: Link2, star: Star, bag: ShoppingBag, phone: Smartphone, calendar: Calendar, crown: Crown,
-  card: CreditCard, camera: Camera, returns: Undo2, gift: Gift, tag: Tag, link: Link2,
-};
-
-/** The button's chosen icon (plan §4.5 row summary: icon, name, tags). The name is read by screen readers separately. */
-function ButtonIcon({ icon }: { icon: LinkIcon }) {
-  const Glyph = ICON_GLYPHS[icon] ?? Link2;
-  return <Glyph className="h-4 w-4 shrink-0 text-gray-500" aria-hidden="true" data-testid={`icon-${icon}`} />;
-}
 
 export function StoreLinksEditor(props: StoreLinksEditorProps) {
   const { locationId, version, reviewUrl, shopVisible, company, linkGridMax, customerService, timeZone, canEdit, canUndo, undoFields, onSaved } = props;

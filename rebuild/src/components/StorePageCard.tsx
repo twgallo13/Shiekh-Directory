@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink, Lock, Pencil } from 'lucide-react';
+import { ExternalLink, Pencil } from 'lucide-react';
 import type { AuthUser } from '../types';
 import { apiGet, apiPatch, apiPost } from '../lib/api';
 import { Dialog, FormField } from './Dialog';
 import { storePageUrl } from '../constants/storePage';
 import { validateReviewUrl, validateWebsiteUrl, parseMagentoStoreId } from '../lib/storePageValidation';
 import { StoreLinksEditor } from './StoreLinksEditor';
-import type { CustomerService, StoreLink } from '../lib/storePageLinks';
+import type { CompanyLinkDefault, CompanyOverrides, CustomerService, StoreLink } from '../lib/storePageLinks';
 
 interface StorePageTile {
   key: string;
@@ -38,6 +38,10 @@ interface StorePageData {
   pendingRequest: PendingRequest | null;
   tiles: StorePageTile[];
   links?: StoreLink[];
+  order?: string[];
+  companyOverrides?: CompanyOverrides;
+  reviewFeatured?: boolean;
+  company?: CompanyLinkDefault[];
   linkGridMax?: number;
   customerService?: CustomerService;
   maxLinks?: number;
@@ -47,6 +51,9 @@ interface StorePageData {
 }
 
 const EMPTY_LINKS: StoreLink[] = [];
+const EMPTY_ORDER: string[] = [];
+const EMPTY_OVERRIDES: CompanyOverrides = {};
+const EMPTY_COMPANY: CompanyLinkDefault[] = [];
 
 interface StorePageCardProps {
   locationId: string;
@@ -203,6 +210,12 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
       </div>
 
       {loadError && <p className="text-sm text-red-600">{loadError}</p>}
+      {!page && !loadError && (
+        <div className="space-y-2" aria-busy="true" data-testid="store-page-loading">
+          <span className="sr-only" role="status">Loading…</span>
+          {[0, 1, 2].map((n) => <div key={n} className="h-11 rounded-lg bg-gray-100 animate-pulse" aria-hidden="true" />)}
+        </div>
+      )}
       {actionError && <p className="text-sm text-red-600 mb-3" role="alert">{actionError}</p>}
 
       {page && (
@@ -437,29 +450,18 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
             )}
           </div>
 
-          <ul className="space-y-2">
-            {page.tiles.map((tile) => (
-              <li key={tile.key} className="flex items-center justify-between gap-3 min-h-[44px]">
-                <span className="text-gray-900">{tile.label}</span>
-                {tile.locked ? (
-                  <span className="inline-flex items-center gap-1 text-gray-500">
-                    <Lock className="w-4 h-4" aria-hidden="true" />
-                    {tile.note === 'Not set' ? 'Not set' : 'Set by Shiekh'}
-                  </span>
-                ) : (
-                  <span className="text-gray-500">{tile.visible ? 'Shown' : 'Hidden'}</span>
-                )}
-              </li>
-            ))}
-          </ul>
 
           <StoreLinksEditor
             locationId={locationId}
             version={page.version}
+            reviewUrl={page.reviewUrl}
+            shopVisible={page.shopTileVisible}
+            company={page.company ?? EMPTY_COMPANY}
             links={page.links ?? EMPTY_LINKS}
-            fixedItems={page.tiles.filter((tile) => tile.visible).map((tile) => ({ key: tile.key, label: tile.label }))}
+            order={page.order ?? EMPTY_ORDER}
+            companyOverrides={page.companyOverrides ?? EMPTY_OVERRIDES}
+            reviewFeatured={page.reviewFeatured !== false}
             linkGridMax={page.linkGridMax ?? 9}
-            maxLinks={page.maxLinks ?? 12}
             customerService={page.customerService ?? { phone: '', email: 'support@shiekh.com' }}
             timeZone={page.timeZone ?? 'America/Los_Angeles'}
             canEdit={privileged}

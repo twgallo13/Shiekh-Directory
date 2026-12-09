@@ -161,8 +161,8 @@ describe('store page screens', () => {
       </MemoryRouter>,
     );
     expect(await screen.findByRole('heading', { name: 'Store landing page' })).toBeTruthy();
-    expect(await screen.findByText('Set by Shiekh')).toBeTruthy();
-    expect(screen.getAllByText('Not set').length).toBeGreaterThan(0);
+    // P2: the old locked tile list is replaced by the store buttons list and preview.
+    expect(await screen.findByText('Buttons on this store\'s page')).toBeTruthy();
     expect(screen.getByText('Company default image · Set by Shiekh')).toBeTruthy();
     fireEvent.click(screen.getByRole('switch'));
     expect(api.apiPost).not.toHaveBeenCalled();

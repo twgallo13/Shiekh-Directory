@@ -209,7 +209,7 @@ describe('store links, link spots and Customer Service API (P2)', () => {
     const feed = await json(await api(`/api/public-profile/v1/stores/${storeNumber}`, PUBLIC));
     assert.equal(feed.linkGridMax, 9);
     const store = feed.stores[0];
-    assert.deepEqual(store.blocks.map((b: { id: string; status: string; order: number }) => [b.id, b.order, b.status]), [['t2', 1, 'ended'], ['t1', 2, 'active']]);
+    assert.deepEqual(store.blocks.map((b: { id: string; status: string; order: number }) => [b.id, b.order, b.status]), [['review', 1, 'active'], ['t2', 2, 'ended'], ['t1', 3, 'active']]);
     await db.collection('settings').doc('storePageDefaults').set({ linkGridMax: 9 }, { merge: true });
   });
 
@@ -219,5 +219,118 @@ describe('store links, link spots and Customer Service API (P2)', () => {
     const feed = await json(await api(`/api/public-profile/v1/stores/${storeNumber}`, PUBLIC));
     assert.equal(feed.stores[0].blocks, undefined);
     await db.collection('storePages').doc(storeId).update({ pageEnabled: true });
+  });
+
+  async function readPage(): Promise<any> {
+    return (await json(await api(`/api/app/store-pages/${storeId}`, 'test-token-admin'))).data;
+  }
+  async function patchPage(body: Record<string, unknown>) {
+    return api(`/api/app/store-pages/${storeId}`, 'test-token-admin', {
+      method: 'PATCH', body: JSON.stringify({ expectedVersion: (await readPage()).version, ...body }),
+    });
+  }
+  function counted(page: any): number {
+    const company = page.company.filter((c: any) => c.show && c.url && !page.companyOverrides[c.key]?.hidden).length;
+    return (page.reviewUrl ? 1 : 0) + (page.shopTileVisible ? 1 : 0) + company + page.links.length;
+  }
+
+  it('Stewards save company link changes, button order and review featured; the feed sends the full list', async () => {
+    const db = getTestDb();
+    const tiles = (await json(await api('/api/app/admin/store-page-defaults', 'test-token-admin'))).data;
+    const nextTiles = { ...tiles.tiles, rewards: { label: 'Rewards', url: 'https://www.shiekh.com/rewards', show: true } };
+    const put = await api('/api/app/admin/store-page-defaults', 'test-token-admin', {
+      method: 'PUT', body: JSON.stringify({ expectedVersion: tiles.version, tiles: nextTiles }),
+    });
+    assert.equal(put.status, 200, 'company rewards link on');
+    assert.equal((await putLinks('test-token-admin', [link(1)])).status, 200);
+    const res = await api(`/api/app/store-pages/${storeId}/links`, 'test-token-steward', {
+      method: 'PUT',
+      body: JSON.stringify({
+        expectedVersion: await pageVersion(),
+        order: ['store:t1', 'company:rewards', 'review'],
+        companyOverrides: { rewards: { label: 'Store rewards', moved: true } },
+        reviewFeatured: false,
+      }),
+    });
+    assert.equal(res.status, 200);
+    const page = await readPage();
+    assert.deepEqual(page.companyOverrides, { rewards: { label: 'Store rewards', moved: true } });
+    assert.equal(page.reviewFeatured, false);
+    const feed = await json(await api(`/api/public-profile/v1/stores/${storeNumber}`, PUBLIC));
+    const blocks = feed.stores[0].blocks.map((b: any) => [b.id, b.type, b.scope, b.label]);
+    assert.deepEqual(blocks.slice(0, 3), [['t1', 'link', 'store', 'Test link 1'], ['rewards', 'link', 'company', 'Store rewards'], ['review', 'review', 'store', 'Review us']]);
+    const audit = await db.collection('auditLog').where('entityId', '==', storeId).where('newVersion', '==', page.version).get();
+    assert.deepEqual(audit.docs[0].data().changes.map((c: any) => c.field).sort(), ['companyOverrides', 'order', 'reviewFeatured']);
+
+    const hide = await putLinks('test-token-steward', undefined as unknown as never, undefined, {});
+    assert.equal(hide.status, 400, 'links: undefined plus nothing else is no_changes');
+    const hidden = await api(`/api/app/store-pages/${storeId}/links`, 'test-token-steward', {
+      method: 'PUT', body: JSON.stringify({ expectedVersion: page.version, companyOverrides: { rewards: { hidden: true } } }),
+    });
+    assert.equal(hidden.status, 200);
+    const feed2 = await json(await api(`/api/public-profile/v1/stores/${storeNumber}`, PUBLIC));
+    assert.equal(feed2.stores[0].blocks.some((b: any) => b.id === 'rewards'), false, 'hidden company link is not in the feed');
+    const undo = await api(`/api/app/store-pages/${storeId}/links/undo`, 'test-token-admin', { method: 'POST', body: JSON.stringify({ expectedVersion: page.version + 1 }) });
+    assert.equal(undo.status, 200);
+    assert.deepEqual((await readPage()).companyOverrides, { rewards: { label: 'Store rewards', moved: true } }, 'undo restores the company change');
+  });
+
+  it('refuses bad company changes and order', async () => {
+    const v = await pageVersion();
+    for (const body of [
+      { companyOverrides: { nope: { hidden: true } } },
+      { companyOverrides: { rewards: { url: 'http://x.example.test' } } },
+      { companyOverrides: { rewards: { icon: '<script>' } } },
+      { order: ['review', 'review'] },
+      { order: ['company:nope'] },
+      { reviewFeatured: 'yes' },
+    ]) {
+      const res = await api(`/api/app/store-pages/${storeId}/links`, 'test-token-admin', { method: 'PUT', body: JSON.stringify({ expectedVersion: v, ...body }) });
+      assert.equal(res.status, 400, JSON.stringify(body));
+    }
+  });
+
+  it('12-button cap on every path: review, shop and a company link turning on each get 409 link_limit', async () => {
+    await getTestDb().collection('storePages').doc(storeId).update({ companyOverrides: {}, order: [], magentoStoreId: null });
+    let page = await readPage();
+    const room = 12 - (counted(page) - page.links.length);
+    assert.equal((await putLinks('test-token-admin', Array.from({ length: room }, (_, i) => link(i + 1)))).status, 200);
+    page = await readPage();
+    assert.equal(counted(page), 12);
+
+    const shop = await patchPage({ magentoStoreId: String(((Date.now() % 800000) + 100000)) });
+    assert.equal(shop.status, 409);
+    assert.equal((await json(shop)).error.code, 'link_limit');
+
+    assert.equal((await patchPage({ reviewUrl: null })).status, 200, 'turning review off is fine');
+    assert.equal((await putLinks('test-token-admin', Array.from({ length: room + 1 }, (_, i) => link(i + 1)))).status, 200, 'back to 12 with one more store link');
+    const review = await patchPage({ reviewUrl: 'https://g.page/r/p2test/review' });
+    assert.equal(review.status, 409);
+    assert.equal((await json(review)).error.code, 'link_limit');
+
+    const defaults = (await json(await api('/api/app/admin/store-page-defaults', 'test-token-admin'))).data;
+    const off = (['returns', 'card', 'launch', 'instagram', 'app'] as const).find((k) => !defaults.tiles[k].show);
+    assert.ok(off, 'a company tile that is off');
+    const row = off === 'app'
+      ? { label: 'App', iosUrl: 'https://apps.apple.com/us/app/example/id1', androidUrl: null, show: true }
+      : { label: 'Company', url: off === 'instagram' ? 'https://www.instagram.com/example' : 'https://www.shiekh.com/example', show: true };
+    const turnOn = await api('/api/app/admin/store-page-defaults', 'test-token-admin', {
+      method: 'PUT', body: JSON.stringify({ expectedVersion: defaults.version, tiles: { ...defaults.tiles, [off]: row } }),
+    });
+    assert.equal(turnOn.status, 409);
+    const body = await json(turnOn);
+    assert.equal(body.error.code, 'link_limit');
+    assert.match(body.error.message, /over 12 buttons/);
+
+    // Hiding a company link frees a spot.
+    page = await readPage();
+    const shown = page.company.find((c: any) => c.show && c.url);
+    if (shown) {
+      const hide = await api(`/api/app/store-pages/${storeId}/links`, 'test-token-admin', {
+        method: 'PUT', body: JSON.stringify({ expectedVersion: page.version, companyOverrides: { [shown.key]: { hidden: true } } }),
+      });
+      assert.equal(hide.status, 200);
+      assert.equal(counted(await readPage()), 11);
+    }
   });
 });

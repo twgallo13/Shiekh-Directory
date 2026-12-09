@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import { apiFetch, apiPost } from '../lib/api';
 import { Dialog, FormField } from './Dialog';
@@ -7,22 +7,36 @@ import { LinkGridPreview, type PreviewItem } from './LinkGridPreview';
 import {
   LINK_ICONS,
   LINK_ICON_LABELS,
+  MAX_LINKS_PER_STORE,
+  buildButtons,
+  countedButtons,
   gridLayout,
-  linkStatus,
-  orderLinks,
+  shownButtons,
+  validateCompanyOverrides,
   validateLinkUrl,
+  type CompanyLinkDefault,
+  type CompanyLinkKey,
+  type CompanyOverride,
+  type CompanyOverrides,
   type CustomerService,
   type LinkIcon,
+  type StoreButton,
   type StoreLink,
 } from '../lib/storePageLinks';
+
+export const SAVE_CLASH_MESSAGE = 'Someone else saved first. Reload to see their changes. Copy anything you typed before reloading.';
 
 interface StoreLinksEditorProps {
   locationId: string;
   version: number;
+  reviewUrl: string | null;
+  shopVisible: boolean;
+  company: CompanyLinkDefault[];
   links: StoreLink[];
-  fixedItems: PreviewItem[];
+  order: string[];
+  companyOverrides: CompanyOverrides;
+  reviewFeatured: boolean;
   linkGridMax: number;
-  maxLinks: number;
   customerService: CustomerService;
   timeZone: string;
   canEdit: boolean;
@@ -30,18 +44,11 @@ interface StoreLinksEditorProps {
   onSaved: () => Promise<void> | void;
 }
 
-interface DraftLink {
-  id: string;
-  label: string;
-  url: string;
-  icon: LinkIcon;
-  featured: boolean;
-  startDate: string;
-  endDate: string;
-}
-
-function toDraft(links: StoreLink[]): DraftLink[] {
-  return links.map((l) => ({ ...l, startDate: l.startDate || '', endDate: l.endDate || '' }));
+interface Draft {
+  links: StoreLink[];
+  order: string[];
+  companyOverrides: CompanyOverrides;
+  reviewFeatured: boolean;
 }
 
 function shortDate(iso: string): string {
@@ -49,231 +56,346 @@ function shortDate(iso: string): string {
   return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d)));
 }
 
+const input = 'w-full px-3 py-2 border border-gray-300 rounded-lg min-h-[44px]';
+const arrow = 'inline-flex items-center justify-center rounded-lg border min-h-[44px] min-w-[44px]';
+const arrowOn = 'border-gray-300 text-gray-800 bg-white';
+const arrowOff = 'border-gray-200 text-gray-400 bg-gray-100 cursor-not-allowed';
+const tag = 'inline-flex items-center rounded px-1.5 py-0.5 text-xs font-medium';
+
 export function StoreLinksEditor(props: StoreLinksEditorProps) {
-  const { locationId, version, links, fixedItems, linkGridMax, maxLinks, customerService, timeZone, canEdit, canUndo, onSaved } = props;
-  const [draft, setDraft] = useState<DraftLink[]>(() => toDraft(links));
+  const { locationId, version, reviewUrl, shopVisible, company, linkGridMax, customerService, timeZone, canEdit, canUndo, onSaved } = props;
+  const saved = useMemo<Draft>(() => ({
+    links: props.links, order: props.order, companyOverrides: props.companyOverrides, reviewFeatured: props.reviewFeatured,
+  }), [props.links, props.order, props.companyOverrides, props.reviewFeatured]);
+  const [draft, setDraft] = useState<Draft>(saved);
+  const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [clash, setClash] = useState(false);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
-  const [removeId, setRemoveId] = useState<string | null>(null);
+  const [removeRef, setRemoveRef] = useState<string | null>(null);
+  const addReasonId = useId();
 
   useEffect(() => {
-    setDraft(toDraft(links));
+    setDraft(saved);
     setRowErrors({});
-  }, [links]);
+  }, [saved]);
 
-  const isDirty = JSON.stringify(draft) !== JSON.stringify(toDraft(links));
+  const isDirty = JSON.stringify(draft) !== JSON.stringify(saved);
   useAdminUnsavedChanges(isDirty);
 
-  const room = Math.max(0, maxLinks - fixedItems.length);
-  const atLimit = draft.length >= room;
+  const buttons = useMemo(() => buildButtons({
+    reviewUrl, shopVisible, company, timeZone,
+    links: draft.links, order: draft.order, overrides: draft.companyOverrides, reviewFeatured: draft.reviewFeatured,
+  }), [reviewUrl, shopVisible, company, timeZone, draft]);
 
-  const previewItems = useMemo<PreviewItem[]>(() => {
-    const own = orderLinks(draft)
-      .filter((l) => linkStatus({ startDate: l.startDate || null, endDate: l.endDate || null }, timeZone) === 'active')
-      .map((l) => ({ key: `own-${l.id}`, label: l.label || 'New link' }));
-    return [...fixedItems, ...own];
-  }, [draft, fixedItems, timeZone]);
+  const counted = countedButtons(buttons);
+  const atLimit = counted >= MAX_LINKS_PER_STORE;
+  const shown = shownButtons(buttons);
+  const layout = gridLayout(shown.length, linkGridMax);
+  const placement = new Map(shown.map((b, i) => [b.ref, !layout.hasMore || i < layout.shown ? 'shown' : 'more']));
+  const listed = buttons.filter((b) => !b.hidden);
+  const groups: { title: string; rows: StoreButton[] }[] = [
+    { title: 'Shown on the page', rows: listed.filter((b) => placement.get(b.ref) === 'shown') },
+    { title: 'Under More', rows: listed.filter((b) => placement.get(b.ref) === 'more') },
+    { title: 'Not showing now (dates)', rows: listed.filter((b) => b.status !== 'active') },
+    { title: 'Hidden on this store', rows: buttons.filter((b) => b.hidden) },
+  ];
+  const previewItems: PreviewItem[] = shown.map((b) => ({ key: b.ref, label: b.label, featured: b.featured }));
 
-  // Where each saved-order row lands on the page: "Shown on the page" or "Under More".
-  const placement = useMemo(() => {
-    const ordered = orderLinks(draft).filter((l) => linkStatus({ startDate: l.startDate || null, endDate: l.endDate || null }, timeZone) === 'active');
-    const total = fixedItems.length + ordered.length;
-    const layout = gridLayout(total, linkGridMax);
-    const map: Record<string, 'Shown on the page' | 'Under More'> = {};
-    ordered.forEach((l, i) => {
-      map[l.id] = !layout.hasMore || fixedItems.length + i < layout.shown ? 'Shown on the page' : 'Under More';
+  const setOverride = (key: CompanyLinkKey, patch: Partial<CompanyOverride> | null) => {
+    setDraft((d) => {
+      const next = { ...d.companyOverrides };
+      if (patch === null) delete next[key];
+      else {
+        const merged: CompanyOverride = { ...(next[key] ?? {}), ...patch };
+        for (const k of Object.keys(merged) as (keyof CompanyOverride)[]) {
+          if (merged[k] === undefined || merged[k] === '' || merged[k] === false) delete merged[k];
+        }
+        if (Object.keys(merged).length) next[key] = merged;
+        else delete next[key];
+      }
+      const order = patch === null ? d.order.filter((r) => r !== `company:${key}`) : d.order;
+      return { ...d, companyOverrides: next, order };
     });
-    return map;
-  }, [draft, fixedItems.length, linkGridMax, timeZone]);
-
-  const update = (id: string, patch: Partial<DraftLink>) => {
-    setDraft((rows) => rows.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   };
-  const move = (index: number, delta: number) => {
-    setDraft((rows) => {
-      const next = [...rows];
-      const target = index + delta;
-      if (target < 0 || target >= next.length) return rows;
-      [next[index], next[target]] = [next[target], next[index]];
-      return next;
+  const updateLink = (id: string, patch: Partial<StoreLink>) => {
+    setDraft((d) => ({ ...d, links: d.links.map((l) => (l.id === id ? { ...l, ...patch } : l)) }));
+  };
+  const move = (ref: string, delta: number) => {
+    const refs = listed.map((b) => b.ref);
+    const i = refs.indexOf(ref);
+    const j = i + delta;
+    if (i < 0 || j < 0 || j >= refs.length) return;
+    [refs[i], refs[j]] = [refs[j], refs[i]];
+    const hiddenRefs = buttons.filter((b) => b.hidden).map((b) => b.ref);
+    setDraft((d) => {
+      const overrides = { ...d.companyOverrides };
+      if (ref.startsWith('company:')) {
+        const key = ref.slice(8) as CompanyLinkKey;
+        overrides[key] = { ...(overrides[key] ?? {}), moved: true };
+      }
+      return { ...d, order: [...refs, ...hiddenRefs], companyOverrides: overrides };
     });
   };
   const add = () => {
     if (atLimit) return;
-    setDraft((rows) => [...rows, { id: `n${Date.now().toString(36)}`, label: '', url: 'https://', icon: 'standard', featured: false, startDate: '', endDate: '' }]);
+    const id = `n${Date.now().toString(36)}`;
+    setDraft((d) => ({ ...d, links: [...d.links, { id, label: '', url: 'https://', icon: 'standard', featured: false, startDate: null, endDate: null }] }));
+    setEditing(`store:${id}`);
   };
 
-  const save = async () => {
-    const errors: Record<string, string> = {};
-    for (const row of draft) {
-      if (!row.label.trim()) errors[row.id] = 'Give this link a name.';
-      else {
-        const url = validateLinkUrl(row.url);
-        if (!url.ok) errors[row.id] = url.message;
-        else if (row.startDate && row.endDate && row.endDate < row.startDate) errors[row.id] = 'The end date is before the start date.';
+  const send = async (url: string, method: 'PUT' | 'POST', body: Record<string, unknown>, fallback: string) => {
+    setSaving(true);
+    setError(null);
+    setClash(false);
+    try {
+      const response = method === 'PUT'
+        ? await apiFetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        : await apiPost(url, body);
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (response.status === 409 && payload.error?.code === 'version_conflict') setClash(true);
+        else setError(payload.error?.message || fallback);
+        return;
       }
+      setEditing(null);
+      await onSaved();
+    } catch {
+      setError(fallback);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const save = () => {
+    const errors: Record<string, string> = {};
+    for (const l of draft.links) {
+      const ref = `store:${l.id}`;
+      if (!l.label.trim()) errors[ref] = 'Give this link a name.';
+      else {
+        const url = validateLinkUrl(l.url);
+        if (!url.ok) errors[ref] = url.message;
+        else if (l.startDate && l.endDate && l.endDate < l.startDate) errors[ref] = 'The end date is before the start date.';
+      }
+    }
+    for (const [key, o] of Object.entries(draft.companyOverrides)) {
+      const parsed = validateCompanyOverrides({ [key]: o });
+      if (!parsed.ok) errors[`company:${key}`] = parsed.message.replace(`${key}: `, '');
     }
     setRowErrors(errors);
     if (Object.keys(errors).length) {
-      setError('Fix the links marked below, then save.');
+      setError('Fix the buttons marked below, then save.');
+      setEditing(Object.keys(errors)[0]);
       return;
     }
-    setSaving(true);
-    setError(null);
-    try {
-      const response = await apiFetch(`/api/app/store-pages/${locationId}/links`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          expectedVersion: version,
-          links: draft.map((r) => ({ id: r.id, label: r.label, url: r.url, icon: r.icon, featured: r.featured, startDate: r.startDate || null, endDate: r.endDate || null })),
-        }),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        setError(payload.error?.message || 'Couldn\'t save the links.');
-        return;
-      }
-      await onSaved();
-    } catch {
-      setError('Couldn\'t save the links.');
-    } finally {
-      setSaving(false);
-    }
+    void send(`/api/app/store-pages/${locationId}/links`, 'PUT', {
+      expectedVersion: version,
+      links: draft.links.map((l) => ({ ...l, startDate: l.startDate || null, endDate: l.endDate || null })),
+      order: draft.order,
+      companyOverrides: draft.companyOverrides,
+      reviewFeatured: draft.reviewFeatured,
+    }, 'Couldn\'t save the buttons.');
   };
 
-  const undo = async () => {
-    setSaving(true);
-    setError(null);
-    try {
-      const response = await apiPost(`/api/app/store-pages/${locationId}/links/undo`, { expectedVersion: version });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        setError(payload.error?.message || 'Couldn\'t undo the change.');
-        return;
-      }
-      await onSaved();
-    } catch {
-      setError('Couldn\'t undo the change.');
-    } finally {
-      setSaving(false);
+  const companyDefault = (key: string) => company.find((c) => c.key === key);
+  const removing = buttons.find((b) => b.ref === removeRef);
+
+  const renderFields = (b: StoreButton) => {
+    const err = rowErrors[b.ref];
+    if (b.kind === 'review') {
+      return (
+        <div className="space-y-2">
+          <label className="flex items-center gap-2 min-h-[44px]">
+            <input type="checkbox" checked={draft.reviewFeatured} onChange={(e) => setDraft((d) => ({ ...d, reviewFeatured: e.target.checked }))} className="w-5 h-5" />
+            <span>Featured (show first)</span>
+          </label>
+          <p className="text-sm text-gray-600">Change the review link itself in Review link above.</p>
+        </div>
+      );
     }
+    if (b.kind === 'shop') return <p className="text-sm text-gray-600">Shown because this store has a Magento store ID. Change it above.</p>;
+    if (b.kind === 'company') {
+      const key = b.ref.slice(8) as CompanyLinkKey;
+      const def = companyDefault(key);
+      const o = draft.companyOverrides[key] ?? {};
+      return (
+        <div className="space-y-3">
+          {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
+          <label className="flex items-center gap-2 min-h-[44px]">
+            <input type="checkbox" checked={o.hidden === true} onChange={(e) => setOverride(key, { hidden: e.target.checked })} className="w-5 h-5" />
+            <span>Hide on this store</span>
+          </label>
+          <p className="text-sm font-medium text-gray-900">Change for this store</p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <FormField id={`co-label-${key}-${locationId}`} label="Button name" hint={`Company: ${def?.label ?? ''}`}>
+              <input id={`co-label-${key}-${locationId}`} value={o.label ?? ''} placeholder={def?.label} maxLength={40} onChange={(e) => setOverride(key, { label: e.target.value })} className={input} />
+            </FormField>
+            <FormField id={`co-url-${key}-${locationId}`} label="Link (starts with https://)" hint="Empty = company link">
+              <input id={`co-url-${key}-${locationId}`} value={o.url ?? ''} placeholder={def?.url ?? ''} inputMode="url" onChange={(e) => setOverride(key, { url: e.target.value })} className={input} />
+            </FormField>
+            <FormField id={`co-icon-${key}-${locationId}`} label="Icon">
+              <select id={`co-icon-${key}-${locationId}`} value={o.icon ?? ''} onChange={(e) => setOverride(key, { icon: (e.target.value || undefined) as LinkIcon | undefined })} className={input}>
+                <option value="">Company icon</option>
+                {LINK_ICONS.map((icon) => <option key={icon} value={icon}>{LINK_ICON_LABELS[icon]}</option>)}
+              </select>
+            </FormField>
+          </div>
+        </div>
+      );
+    }
+    const id = b.ref.slice(6);
+    const l = draft.links.find((x) => x.id === id);
+    if (!l) return null;
+    return (
+      <div className="space-y-3">
+        {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <FormField id={`link-label-${id}`} label="Button name">
+            <input id={`link-label-${id}`} value={l.label} maxLength={40} onChange={(e) => updateLink(id, { label: e.target.value })} className={input} />
+          </FormField>
+          <FormField id={`link-url-${id}`} label="Link (starts with https://)">
+            <input id={`link-url-${id}`} value={l.url} inputMode="url" onChange={(e) => updateLink(id, { url: e.target.value })} className={input} />
+          </FormField>
+          <FormField id={`link-icon-${id}`} label="Icon">
+            <select id={`link-icon-${id}`} value={l.icon} onChange={(e) => updateLink(id, { icon: e.target.value as LinkIcon })} className={input}>
+              {LINK_ICONS.map((icon) => <option key={icon} value={icon}>{LINK_ICON_LABELS[icon]}</option>)}
+            </select>
+          </FormField>
+          <label className="flex items-center gap-2 min-h-[44px] self-end">
+            <input type="checkbox" checked={l.featured} onChange={(e) => updateLink(id, { featured: e.target.checked })} className="w-5 h-5" />
+            <span>Featured (show first)</span>
+          </label>
+          <FormField id={`link-start-${id}`} label="Start date (optional)">
+            <input id={`link-start-${id}`} type="date" value={l.startDate ?? ''} onChange={(e) => updateLink(id, { startDate: e.target.value || null })} className={input} />
+          </FormField>
+          <FormField id={`link-end-${id}`} label="End date (optional)" hint="Hidden after this day ends, store time.">
+            <input id={`link-end-${id}`} type="date" value={l.endDate ?? ''} onChange={(e) => updateLink(id, { endDate: e.target.value || null })} className={input} />
+          </FormField>
+        </div>
+      </div>
+    );
   };
 
-  const removing = draft.find((r) => r.id === removeId);
-  const input = 'w-full px-3 py-2 border border-gray-300 rounded-lg min-h-[44px]';
+  const renderRow = (b: StoreButton) => {
+    const i = listed.findIndex((x) => x.ref === b.ref);
+    const canUp = !b.hidden && i > 0;
+    const canDown = !b.hidden && i >= 0 && i < listed.length - 1;
+    const open = editing === b.ref;
+    const companyKey = b.kind === 'company' ? b.ref.slice(8) as CompanyLinkKey : null;
+    const overridden = companyKey ? !!draft.companyOverrides[companyKey] : false;
+    return (
+      <li key={b.ref} className="rounded-lg border border-gray-200 p-2 sm:p-3" data-testid={`row-${b.ref}`}>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="sr-only">{LINK_ICON_LABELS[b.icon]}</span>
+          <span className="truncate font-medium text-gray-900 min-w-0 flex-1">
+            {b.label || 'New link'}
+            {b.featured && <span className={`${tag} ml-2 bg-amber-100 text-amber-900`}><span aria-hidden="true">★&nbsp;</span>Featured</span>}
+            {b.custom && !b.hidden && <span className={`${tag} ml-2 bg-blue-100 text-blue-900`}>Custom for this store</span>}
+            {b.hidden && <span className={`${tag} ml-2 bg-gray-200 text-gray-900`}>Hidden on this store</span>}
+            {b.status === 'scheduled' && b.startDate && <span className={`${tag} ml-2 bg-gray-200 text-gray-900`}>Starts {shortDate(b.startDate)}</span>}
+            {b.status === 'ended' && <span className={`${tag} ml-2 bg-gray-200 text-gray-900`}>Ended</span>}
+          </span>
+          {canEdit && (
+            <>
+              <button type="button" onClick={() => canUp && move(b.ref, -1)} aria-disabled={!canUp} aria-label={`Move ${b.label || 'link'} up`} className={`${arrow} ${canUp ? arrowOn : arrowOff}`}>
+                <ArrowUp className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button type="button" onClick={() => canDown && move(b.ref, 1)} aria-disabled={!canDown} aria-label={`Move ${b.label || 'link'} down`} className={`${arrow} ${canDown ? arrowOn : arrowOff}`}>
+                <ArrowDown className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button type="button" onClick={() => setEditing(open ? null : b.ref)} aria-expanded={open} aria-label={`Edit ${b.label || 'link'}`} className={`${arrow} px-3 border-gray-300`}>
+                {open ? 'Done' : 'Edit'}
+              </button>
+            </>
+          )}
+        </div>
+        {canEdit && open && (
+          <div className="mt-3 space-y-3">
+            {renderFields(b)}
+            <div className="flex flex-wrap gap-2">
+              {companyKey && overridden && (
+                <button type="button" onClick={() => setOverride(companyKey, null)} className="py-2 px-3 border border-gray-300 rounded-lg font-medium min-h-[44px]">Use company default</button>
+              )}
+              {b.kind === 'store' && (
+                <button type="button" onClick={() => setRemoveRef(b.ref)} className="inline-flex items-center gap-1 py-2 px-3 border border-gray-300 rounded-lg font-medium text-red-700 min-h-[44px]">
+                  <Trash2 className="w-4 h-4" aria-hidden="true" /> Remove
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </li>
+    );
+  };
 
   return (
     <section className="space-y-4" aria-labelledby={`store-links-${locationId}`}>
       <div className="flex items-center justify-between gap-3">
-        <h4 id={`store-links-${locationId}`} className="font-medium text-gray-900">Store links</h4>
-        {canEdit && (
-          <p className="text-sm text-gray-600">
-            {draft.length} of {room} store links used
-          </p>
-        )}
+        <h4 id={`store-links-${locationId}`} className="font-medium text-gray-900">Buttons on this store's page</h4>
+        {canEdit && <p className="text-sm text-gray-600">{counted} of {MAX_LINKS_PER_STORE} buttons</p>}
       </div>
-      {canEdit && (
-        <p className="text-sm text-gray-600">
-          Up to {maxLinks} buttons per store, counting the review, shop and Shiekh buttons. Featured links go first.
-        </p>
+      {clash && (
+        <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 space-y-2">
+          <p>{SAVE_CLASH_MESSAGE}</p>
+          <button type="button" onClick={() => { setClash(false); void onSaved(); }} className="py-2 px-3 border border-amber-400 rounded-lg font-medium min-h-[44px]">Reload</button>
+        </div>
       )}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
 
-      {canEdit && (
-        <ol className="space-y-3">
-          {draft.map((row, index) => {
-            const status = linkStatus({ startDate: row.startDate || null, endDate: row.endDate || null }, timeZone);
-            const rowError = rowErrors[row.id];
-            return (
-              <li key={row.id} className="rounded-lg border border-gray-200 p-3 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm text-gray-600">
-                    Link {index + 1}
-                    {status === 'active' && ` · ${placement[row.id] ?? 'Shown on the page'}`}
-                    {status === 'scheduled' && row.startDate && ` · Starts ${shortDate(row.startDate)}`}
-                    {status === 'ended' && ' · Ended'}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button type="button" onClick={() => move(index, -1)} disabled={index === 0} aria-label={`Move ${row.label || 'link'} up`} className="p-2 rounded-lg border border-gray-300 min-h-[44px] min-w-[44px] disabled:opacity-40">
-                      <ArrowUp className="w-4 h-4 mx-auto" aria-hidden="true" />
-                    </button>
-                    <button type="button" onClick={() => move(index, 1)} disabled={index === draft.length - 1} aria-label={`Move ${row.label || 'link'} down`} className="p-2 rounded-lg border border-gray-300 min-h-[44px] min-w-[44px] disabled:opacity-40">
-                      <ArrowDown className="w-4 h-4 mx-auto" aria-hidden="true" />
-                    </button>
-                    <button type="button" onClick={() => setRemoveId(row.id)} aria-label={`Remove ${row.label || 'link'}`} className="p-2 rounded-lg border border-gray-300 text-red-700 min-h-[44px] min-w-[44px]">
-                      <Trash2 className="w-4 h-4 mx-auto" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <FormField id={`link-label-${row.id}`} label="Button name" error={rowError && !row.label.trim() ? rowError : undefined}>
-                    <input id={`link-label-${row.id}`} value={row.label} maxLength={40} onChange={(e) => update(row.id, { label: e.target.value })} className={input} />
-                  </FormField>
-                  <FormField id={`link-url-${row.id}`} label="Link (starts with https://)" error={rowError && row.label.trim() ? rowError : undefined}>
-                    <input id={`link-url-${row.id}`} value={row.url} inputMode="url" onChange={(e) => update(row.id, { url: e.target.value })} className={input} />
-                  </FormField>
-                  <FormField id={`link-icon-${row.id}`} label="Icon">
-                    <select id={`link-icon-${row.id}`} value={row.icon} onChange={(e) => update(row.id, { icon: e.target.value as LinkIcon })} className={input}>
-                      {LINK_ICONS.map((icon) => <option key={icon} value={icon}>{LINK_ICON_LABELS[icon]}</option>)}
-                    </select>
-                  </FormField>
-                  <label className="flex items-center gap-2 min-h-[44px] self-end">
-                    <input type="checkbox" checked={row.featured} onChange={(e) => update(row.id, { featured: e.target.checked })} className="w-5 h-5" />
-                    <span className="text-gray-900">Featured (show first)</span>
-                  </label>
-                  <FormField id={`link-start-${row.id}`} label="Start date (optional)">
-                    <input id={`link-start-${row.id}`} type="date" value={row.startDate} onChange={(e) => update(row.id, { startDate: e.target.value })} className={input} />
-                  </FormField>
-                  <FormField id={`link-end-${row.id}`} label="End date (optional)" hint="Hidden after this day ends, store time.">
-                    <input id={`link-end-${row.id}`} type="date" value={row.endDate} onChange={(e) => update(row.id, { endDate: e.target.value })} className={input} />
-                  </FormField>
-                </div>
-              </li>
-            );
-          })}
-        </ol>
+      {groups.map((g) => g.rows.length > 0 && (
+        <div key={g.title} className="space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-gray-600">{g.title}</p>
+          <ul className="space-y-2">{g.rows.map(renderRow)}</ul>
+        </div>
+      ))}
+      {draft.links.length === 0 && (
+        <p className="text-sm text-gray-600">No links added for this store. Use Add a link to add one.</p>
       )}
 
       {canEdit && (
-        <div className="flex flex-wrap gap-3">
-          <button type="button" onClick={add} disabled={atLimit} className="py-2.5 px-4 border border-gray-300 rounded-lg font-medium min-h-[44px] disabled:opacity-50">
-            Add link
+        <div>
+          <button type="button" onClick={add} aria-disabled={atLimit} aria-describedby={atLimit ? addReasonId : undefined} className={`py-2.5 px-4 border rounded-lg font-medium min-h-[44px] ${atLimit ? arrowOff : 'border-gray-300'}`}>
+            Add a link
           </button>
-          <button type="button" onClick={() => void save()} disabled={!isDirty || saving} className="py-2.5 px-4 bg-blue-600 text-white rounded-lg font-medium min-h-[44px] disabled:opacity-50">
-            Save links
-          </button>
-          {isDirty && (
-            <button type="button" onClick={() => { setDraft(toDraft(links)); setRowErrors({}); setError(null); }} className="py-2.5 px-4 border border-gray-300 rounded-lg font-medium min-h-[44px]">
-              Cancel changes
-            </button>
-          )}
-          {canUndo && !isDirty && (
-            <button type="button" onClick={() => void undo()} disabled={saving} className="py-2.5 px-4 border border-gray-300 rounded-lg font-medium min-h-[44px]">
-              Undo last change
-            </button>
-          )}
+          {atLimit && <p id={addReasonId} className="mt-1 text-sm text-gray-700">Remove a button to add another.</p>}
         </div>
       )}
-      {canEdit && atLimit && <p className="text-sm text-gray-600">Remove a button to add another.</p>}
-      {canEdit && <p className="text-sm text-gray-600">Live within 15 minutes after you save.</p>}
 
       <LinkGridPreview items={previewItems} max={linkGridMax} customerService={customerService} />
 
+      {canEdit && (isDirty || canUndo) && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 bg-white p-3 shadow-lg sm:static sm:z-auto sm:border-0 sm:p-0 sm:shadow-none" data-testid="save-bar">
+          <p className="mb-2 text-xs text-gray-600">Live within 15 minutes after you save.</p>
+          <div className="flex flex-wrap gap-3">
+            {isDirty && (
+              <>
+                <button type="button" onClick={save} disabled={saving} className="flex-1 sm:flex-none py-2.5 px-4 bg-blue-600 text-white rounded-lg font-medium min-h-[44px] disabled:opacity-50">Save</button>
+                <button type="button" onClick={() => { setDraft(saved); setRowErrors({}); setError(null); setEditing(null); }} className="flex-1 sm:flex-none py-2.5 px-4 border border-gray-300 rounded-lg font-medium min-h-[44px]">Cancel changes</button>
+              </>
+            )}
+            {canUndo && !isDirty && (
+              <button type="button" onClick={() => void send(`/api/app/store-pages/${locationId}/links/undo`, 'POST', { expectedVersion: version }, 'Couldn\'t undo the change.')} disabled={saving} className="py-2.5 px-4 border border-gray-300 rounded-lg font-medium min-h-[44px]">
+                Undo last change
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <Dialog
-        isOpen={removeId !== null}
-        onClose={() => setRemoveId(null)}
+        isOpen={removeRef !== null}
+        onClose={() => setRemoveRef(null)}
         title="Remove this link?"
         size="sm"
         footer={
           <div className="flex gap-3">
-            <button type="button" onClick={() => setRemoveId(null)} className="flex-1 py-2.5 border border-gray-300 rounded-lg font-medium text-gray-700 min-h-[44px]">Cancel</button>
-            <button type="button" onClick={() => { setDraft((rows) => rows.filter((r) => r.id !== removeId)); setRemoveId(null); }} className="flex-1 py-2.5 bg-red-600 text-white rounded-lg font-medium min-h-[44px]">Remove</button>
+            <button type="button" onClick={() => setRemoveRef(null)} className="flex-1 py-2.5 border border-gray-300 rounded-lg font-medium text-gray-700 min-h-[44px]">Cancel</button>
+            <button type="button" onClick={() => { const id = removeRef?.slice(6); setDraft((d) => ({ ...d, links: d.links.filter((l) => l.id !== id), order: d.order.filter((r) => r !== removeRef) })); setRemoveRef(null); setEditing(null); }} className="flex-1 py-2.5 bg-red-600 text-white rounded-lg font-medium min-h-[44px]">Remove</button>
           </div>
         }
       >
-        <p className="text-gray-600">Remove “{removing?.label || 'this link'}”? It leaves the page after you choose Save links.</p>
+        <p className="text-gray-600">Remove “{removing?.label || 'this link'}”? It leaves the page after you choose Save.</p>
       </Dialog>
     </section>
   );

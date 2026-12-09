@@ -6,12 +6,22 @@ import { gridLayout, type CustomerService } from '../lib/storePageLinks';
 export interface PreviewItem {
   key: string;
   label: string;
+  featured?: boolean;
 }
 
 interface LinkGridPreviewProps {
   items: PreviewItem[];
   max: number;
   customerService: CustomerService;
+}
+
+function PreviewCell({ item, className }: { item: PreviewItem; className: string }) {
+  return (
+    <li className={`${className} flex-col`}>
+      <span>{item.label}</span>
+      {item.featured && <span className="text-xs text-amber-800"><span aria-hidden="true">★ </span>Featured</span>}
+    </li>
+  );
 }
 
 /** What customers see: 3 per row, More/Less past the max, Customer Service row below. */
@@ -35,9 +45,7 @@ export function LinkGridPreview({ items, max, customerService }: LinkGridPreview
         </p>
       </div>
       <ul className="grid grid-cols-3 gap-2" aria-label="Link buttons">
-        {first.map((item) => (
-          <li key={item.key} className={cell}>{item.label}</li>
-        ))}
+        {first.map((item) => <PreviewCell key={item.key} item={item} className={cell} />)}
         {layout.hasMore && !expanded && (
           <li>
             <button type="button" onClick={() => setExpanded(true)} className={`${cell} w-full gap-1`} aria-expanded="false">
@@ -46,9 +54,7 @@ export function LinkGridPreview({ items, max, customerService }: LinkGridPreview
             </button>
           </li>
         )}
-        {expanded && rest.map((item) => (
-          <li key={item.key} className={cell}>{item.label}</li>
-        ))}
+        {expanded && rest.map((item) => <PreviewCell key={item.key} item={item} className={cell} />)}
         {expanded && (
           <li>
             <button type="button" onClick={() => setExpanded(false)} className={`${cell} w-full gap-1`} aria-expanded="true">

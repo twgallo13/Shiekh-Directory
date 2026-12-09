@@ -82,89 +82,152 @@ describe('link grid preview', () => {
   });
 });
 
-describe('store links editor', () => {
+describe('store buttons editor', () => {
   beforeEach(() => {
     api.apiFetch.mockReset();
     api.apiPost.mockReset();
   });
   afterEach(() => cleanup());
 
+  const company = [
+    { key: 'rewards' as const, label: 'Rewards', url: 'https://www.shiekh.com/rewards', show: true },
+    { key: 'instagram' as const, label: 'Instagram', url: 'https://www.instagram.com/shiekh', show: true },
+  ];
   const base = {
-    locationId: 'loc-1', version: 3, fixedItems: [{ key: 'review', label: 'Review us' }, { key: 'shop', label: 'Shop this store' }],
-    linkGridMax: 9, maxLinks: 12, customerService: cs, timeZone: 'America/Los_Angeles', canEdit: true, canUndo: false, onSaved: vi.fn(),
+    locationId: 'loc-1', version: 3, reviewUrl: 'https://g.page/r/x/review', shopVisible: true, company,
+    order: [] as string[], companyOverrides: {}, reviewFeatured: true,
+    linkGridMax: 9, customerService: cs, timeZone: 'America/Los_Angeles', canEdit: true, canUndo: false, onSaved: vi.fn(),
   };
+  const cells = () => grid().getAllByRole('listitem').map((c) => c.textContent?.trim());
 
-  it('preview matches the list: featured first, ended event hidden, Under More labels', () => {
-    const links = [
-      ...Array.from({ length: 7 }, (_, i) => storeLink(i + 1)),
-      storeLink(8, { featured: true }),
-      storeLink(9, { endDate: '2020-01-01' }),
-    ];
+  it('preview = list: review (featured) first, shop second, company, store; ended event hidden; Under More group', () => {
+    const links = [...Array.from({ length: 6 }, (_, i) => storeLink(i + 1)), storeLink(7, { featured: true }), storeLink(8, { endDate: '2020-01-01' })];
     render(<StoreLinksEditor {...base} links={links} />);
-    const cells = grid().getAllByRole('listitem').map((c) => c.textContent);
-    expect(cells.slice(0, 3)).toEqual(['Review us', 'Shop this store', 'Store link 8']);
-    expect(cells).toHaveLength(9);
-    expect(cells[8]).toContain('More');
-    expect(screen.queryByText('Store link 9', { selector: 'li' })).toBeNull();
-    expect(screen.getAllByText(/Ended/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Under More/).length).toBe(2);
+    const c = cells();
+    expect(c[0]).toBe('Review us★ Featured');
+    expect(c[1]).toBe('Store link 7★ Featured');
+    expect(c[2]).toBe('Shop this store');
+    expect(c).toHaveLength(9);
+    expect(c[8]).toContain('More');
+    expect(screen.getByText('Under More')).toBeTruthy();
+    expect(screen.getByText('Not showing now (dates)')).toBeTruthy();
+    expect(screen.getByText('Ended')).toBeTruthy();
+    expect(screen.queryByText('Store link 8', { selector: 'li span' })).toBeTruthy();
+    expect(grid().queryByText('Store link 8')).toBeNull();
+    expect(screen.getByText('9 of 9')).toBeTruthy();
   });
 
-  it('disables Add link at 12 buttons and says how to add another', () => {
-    render(<StoreLinksEditor {...base} links={Array.from({ length: 10 }, (_, i) => storeLink(i + 1))} />);
-    expect((screen.getByRole('button', { name: 'Add link' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText('Remove a button to add another.')).toBeTruthy();
+  it('review and shop move with the arrows; arrows at the ends are visibly disabled', () => {
+    render(<StoreLinksEditor {...base} reviewFeatured={false} links={[]} />);
+    const up = screen.getByRole('button', { name: 'Move Review us up' });
+    expect(up.getAttribute('aria-disabled')).toBe('true');
+    expect(up.className).toContain('bg-gray-100');
+    fireEvent.click(screen.getByRole('button', { name: 'Move Shop this store up' }));
+    expect(cells().slice(0, 2)).toEqual(['Shop this store', 'Review us']);
   });
 
-  it('blocks an http link before saving, then saves https with the version', async () => {
+  it('hide a company link: Hidden on this store group, Use company default puts it back', () => {
+    render(<StoreLinksEditor {...base} links={[]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Rewards' }));
+    fireEvent.click(screen.getByLabelText('Hide on this store'));
+    expect(screen.getByText('Hidden on this store', { selector: 'p' })).toBeTruthy();
+    expect(grid().queryByText('Rewards')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Use company default' }));
+    expect(grid().getByText('Rewards')).toBeTruthy();
+    expect(screen.queryByText('Hidden on this store')).toBeNull();
+  });
+
+  it('moving or changing a company link tags it Custom for this store, and the tag goes away with Use company default', () => {
+    render(<StoreLinksEditor {...base} links={[]} />);
+    expect(screen.queryByText('Custom for this store')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Move Instagram up' }));
+    expect(screen.getByText('Custom for this store')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Instagram' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use company default' }));
+    expect(screen.queryByText('Custom for this store')).toBeNull();
+    expect(cells()).toEqual(['Review us★ Featured', 'Shop this store', 'Rewards', 'Instagram']);
+  });
+
+  it('Add a link is disabled at 12 with the reason tied to it', () => {
+    render(<StoreLinksEditor {...base} links={Array.from({ length: 8 }, (_, i) => storeLink(i + 1))} />);
+    const add = screen.getByRole('button', { name: 'Add a link' });
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+    const reason = document.getElementById(add.getAttribute('aria-describedby') || '');
+    expect(reason?.textContent).toBe('Remove a button to add another.');
+  });
+
+  it('empty store shows the plain empty message', () => {
+    render(<StoreLinksEditor {...base} links={[]} />);
+    expect(screen.getByText('No links added for this store. Use Add a link to add one.')).toBeTruthy();
+  });
+
+  it('blocks an http link before saving, then saves the whole layout with the version', async () => {
     api.apiFetch.mockResolvedValue(new Response(JSON.stringify({ data: {} }), { status: 200 }));
     render(<StoreLinksEditor {...base} links={[]} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Add link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add a link' }));
     fireEvent.change(screen.getByLabelText('Button name'), { target: { value: 'Holiday event' } });
     fireEvent.change(screen.getByLabelText('Link (starts with https://)'), { target: { value: 'http://events.example.test/x' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save links' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Link must start with https://')).toBeTruthy();
     expect(api.apiFetch).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Link (starts with https://)'), { target: { value: 'https://events.example.test/x' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save links' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.apiFetch).toHaveBeenCalledTimes(1));
     const [url, init] = api.apiFetch.mock.calls[0];
     expect(url).toBe('/api/app/store-pages/loc-1/links');
     const body = JSON.parse(init.body);
-    expect(body.expectedVersion).toBe(3);
+    expect(body).toMatchObject({ expectedVersion: 3, reviewFeatured: true, companyOverrides: {}, order: [] });
     expect(body.links[0]).toMatchObject({ label: 'Holiday event', url: 'https://events.example.test/x', featured: false });
   });
 
-  it('remove asks first; arrows change the order', async () => {
+  it('a save clash shows the plain message and a Reload button', async () => {
+    api.apiFetch.mockResolvedValue(new Response(JSON.stringify({ error: { code: 'version_conflict', message: 'x' } }), { status: 409 }));
+    render(<StoreLinksEditor {...base} links={[storeLink(1)]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Move Store link 1 up' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Someone else saved first. Reload to see their changes. Copy anything you typed before reloading.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
+  });
+
+  it('remove asks first', async () => {
     render(<StoreLinksEditor {...base} links={[storeLink(1), storeLink(2)]} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Move Store link 2 up' }));
-    expect(grid().getAllByRole('listitem').map((c) => c.textContent).slice(2)).toEqual(['Store link 2', 'Store link 1']);
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Store link 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Store link 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/Remove “Store link 1”/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
-    await waitFor(() => expect(screen.queryByText('Store link 1', { selector: 'li' })).toBeNull());
+    await waitFor(() => expect(grid().queryByText('Store link 1')).toBeNull());
   });
 
-  it('warns before leaving with unsaved changes', () => {
+  it('warns before leaving with unsaved changes; the Save bar appears only then', () => {
     render(<StoreLinksEditor {...base} links={[storeLink(1)]} />);
+    expect(screen.queryByTestId('save-bar')).toBeNull();
     const clean = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(clean);
     expect(clean.defaultPrevented).toBe(false);
-    fireEvent.change(screen.getByLabelText('Button name'), { target: { value: 'Changed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Move Store link 1 up' }));
+    expect(screen.getByTestId('save-bar').className).toContain('fixed');
     const dirty = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(dirty);
     expect(dirty.defaultPrevented).toBe(true);
   });
 
-  it('read-only roles see only the preview', () => {
-    render(<StoreLinksEditor {...base} canEdit={false} links={[storeLink(1)]} />);
-    expect(screen.queryByRole('button', { name: 'Add link' })).toBeNull();
+  it('rows are one-line summaries; fields open inline with Edit', () => {
+    render(<StoreLinksEditor {...base} links={[storeLink(1)]} />);
     expect(screen.queryByLabelText('Button name')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Store link 1' }));
+    expect(screen.getByLabelText('Button name')).toBeTruthy();
+  });
+
+  it('read-only roles see the list and preview without controls', () => {
+    render(<StoreLinksEditor {...base} canEdit={false} links={[storeLink(1)]} />);
+    expect(screen.queryByRole('button', { name: 'Add a link' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Move/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Edit/ })).toBeNull();
     expect(screen.getByTestId('link-grid-preview')).toBeTruthy();
   });
 
-  it('shows Undo last change only when allowed and nothing is unsaved', async () => {
+  it('Undo last change shows only when allowed and nothing is unsaved', async () => {
     api.apiPost.mockResolvedValue(new Response(JSON.stringify({ data: {} }), { status: 200 }));
     render(<StoreLinksEditor {...base} canUndo links={[storeLink(1)]} />);
     fireEvent.click(screen.getByRole('button', { name: 'Undo last change' }));
@@ -200,5 +263,17 @@ describe('All stores settings panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('change history labels for store buttons', () => {
+  it('shows JSON changes in plain words', async () => {
+    const { formatStorePageJson } = await import('../src/components/AuditHistory');
+    expect(formatStorePageJson('[{"id":"a","label":"Holiday event"},{"id":"b","label":"Shop"}]')).toBe('Holiday event, Shop');
+    expect(formatStorePageJson('["review","company:rewards","store:a1"]')).toBe('review, rewards, store link a1');
+    expect(formatStorePageJson('{"rewards":{"hidden":true},"instagram":{"label":"Ours","moved":true}}')).toBe('rewards: hidden; instagram: moved, named "Ours"');
+    expect(formatStorePageJson('{"phone":"","email":"support@example.test"}')).toBe('Phone (none) · Email support@example.test');
+    expect(formatStorePageJson('[]')).toBe('(none)');
+    expect(formatStorePageJson('https://example.test')).toBeNull();
   });
 });

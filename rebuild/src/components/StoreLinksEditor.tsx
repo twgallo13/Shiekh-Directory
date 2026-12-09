@@ -300,14 +300,14 @@ export function StoreLinksEditor(props: StoreLinksEditorProps) {
     const overridden = companyKey ? !!draft.companyOverrides[companyKey] : false;
     return (
       <li key={b.ref} className="rounded-lg border border-gray-200 p-2 sm:p-3" data-testid={`row-${b.ref}`}>
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="sr-only">{LINK_ICON_LABELS[b.icon]}</span>
           <ButtonIcon icon={b.icon} />
-          <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="flex min-w-[5rem] flex-1 flex-col gap-1">
             <span className="min-w-0 max-w-full truncate font-medium text-gray-900">{b.label || 'New link'}</span>
             {(b.featured || (b.custom && !b.hidden) || b.hidden || (b.status === 'scheduled' && !!b.startDate) || b.status === 'ended') && (
               <span className="flex min-w-0 flex-wrap gap-1" data-testid={`tags-${b.ref}`}>
-                {b.featured && <span className={`${tag} bg-amber-100 text-amber-900`}><span aria-hidden="true">★&nbsp;</span>Featured</span>}
+                {b.featured && <span className={`${tag} bg-amber-100 text-amber-900`}><span aria-hidden="true">★ </span>Featured</span>}
                 {b.custom && !b.hidden && <span className={`${tag} bg-blue-100 text-blue-900`}>Custom for this store</span>}
                 {b.hidden && <span className={`${tag} bg-gray-200 text-gray-900`}>Hidden on this store</span>}
                 {b.status === 'scheduled' && b.startDate && <span className={`${tag} bg-gray-200 text-gray-900`}>Starts {shortDate(b.startDate)}</span>}

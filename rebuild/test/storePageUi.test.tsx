@@ -298,4 +298,38 @@ describe('store page screens', () => {
     expect(await screen.findByText('Store website URL')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit store website URL' })).toBeNull();
   });
+
+  it('R4: the phone spacer for the fixed Save bar comes after the Company default image box, not inside the editor', async () => {
+    api.apiGet.mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: pageFixture(true) }) });
+    const admin: AuthUser = { uid: 'admin', email: 'admin@test.com', role: 'Admin', displayName: 'Admin' };
+    render(
+      <MemoryRouter>
+        <StorePageCard locationId="loc-1" storeNumber="48" lifecycle="active" authUser={admin} />
+      </MemoryRouter>,
+    );
+    await screen.findByText('Company default image');
+    expect(screen.queryByTestId('save-bar-spacer')).toBeNull();
+    // jsdom has no layout: give the fixed Save bar a measured height of 120 px.
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const h = this.getAttribute('data-testid') === 'save-bar' ? 120 : 0;
+      return { height: h, width: 390, top: 0, left: 0, bottom: h, right: 390, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add a link' }));
+    expect(screen.getByTestId('save-bar')).toBeTruthy();
+    const spacer = screen.getByTestId('save-bar-spacer');
+    const imageBox = screen.getByText('Company default image').closest('div') as HTMLElement;
+    const editor = screen.getByTestId('link-grid-preview');
+    // The spacer is not inside the buttons editor...
+    expect(editor.closest('section')?.contains(spacer)).toBe(false);
+    // ...and it comes after the Company default image box in the page order.
+    expect(imageBox.compareDocumentPosition(spacer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(spacer.nextElementSibling).toBeNull();
+    expect(spacer.className).toContain('sm:hidden');
+    expect(spacer.style.height).toBe('120px');
+    rectSpy.mockRestore();
+    // Cancel removes the fixed bar and the spacer.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel changes' }));
+    expect(screen.queryByTestId('save-bar')).toBeNull();
+    expect(screen.queryByTestId('save-bar-spacer')).toBeNull();
+  });
 });

@@ -49,6 +49,8 @@ interface StoreLinksEditorProps {
   canUndo: boolean;
   undoFields?: string[];
   onSaved: () => Promise<void> | void;
+  /** R4: height (px) of the fixed phone Save bar while it shows, 0 when it does not, so the page can add room after its last item. */
+  onSaveBarHeight?: (height: number) => void;
 }
 
 interface Draft {
@@ -71,6 +73,7 @@ const arrowOff = 'border-gray-200 text-gray-400 bg-gray-100 cursor-not-allowed';
 const tag = 'inline-flex max-w-full items-center rounded px-1.5 py-0.5 text-xs font-medium break-words';
 
 export function StoreLinksEditor(props: StoreLinksEditorProps) {
+  const { onSaveBarHeight } = props;
   const { locationId, version, reviewUrl, shopVisible, company, linkGridMax, customerService, timeZone, canEdit, canUndo, undoFields, onSaved } = props;
   const saved = useMemo<Draft>(() => ({
     links: props.links, order: props.order, companyOverrides: props.companyOverrides, reviewFeatured: props.reviewFeatured,
@@ -84,7 +87,6 @@ export function StoreLinksEditor(props: StoreLinksEditorProps) {
   const [removeRef, setRemoveRef] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState(false);
   const [focusId, setFocusId] = useState<string | null>(null);
-  const [barHeight, setBarHeight] = useState(0);
   const addReasonId = useId();
   const reasonId = useId();
   const barRef = useRef<HTMLDivElement>(null);
@@ -111,17 +113,18 @@ export function StoreLinksEditor(props: StoreLinksEditorProps) {
     problemRef.current.scrollIntoView?.({ block: 'nearest' });
     problemRef.current.focus();
   }, [hasProblem, error, clash]);
-  // R4: room at the end of the page for the fixed Save bar (phone), equal to its height.
+  // R4: the fixed Save bar (phone, only while there are unsaved changes) reports its height to the page,
+  // which adds the same room after its last item (the Company default image box).
   useLayoutEffect(() => {
     const bar = barRef.current;
-    if (!isDirty || !bar) { setBarHeight(0); return; }
-    const measure = () => setBarHeight(bar.offsetHeight);
+    if (!isDirty || !bar) { onSaveBarHeight?.(0); return; }
+    const measure = () => onSaveBarHeight?.(Math.ceil(bar.getBoundingClientRect().height) || bar.offsetHeight);
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
     observer.observe(bar);
     return () => observer.disconnect();
-  }, [isDirty, hasProblem]);
+  }, [isDirty, hasProblem, onSaveBarHeight]);
 
   const buttons = useMemo(() => buildButtons({
     reviewUrl, shopVisible, company, timeZone,
@@ -466,7 +469,6 @@ export function StoreLinksEditor(props: StoreLinksEditorProps) {
 
       {canEdit && isDirty && (
         <>
-          <div aria-hidden="true" className="sm:hidden" style={{ height: barHeight }} data-testid="save-bar-spacer" />
           <div ref={barRef} className="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 bg-white p-3 shadow-lg sm:static sm:z-auto sm:border-0 sm:p-0 sm:shadow-none" data-testid="save-bar">
             {hasProblem && <div ref={problemRef} tabIndex={-1} className="mb-2 outline-none" data-testid="save-problem">{problem}</div>}
             <p className="mb-2 text-xs text-gray-600">Live within 15 minutes after you save.</p>

@@ -78,6 +78,7 @@ function formatUpdated(iso: string): string {
 export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: StorePageCardProps) {
   const [page, setPage] = useState<StorePageData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveBarHeight, setSaveBarHeight] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmEnabled, setConfirmEnabled] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
@@ -474,12 +475,16 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
             canUndo={page.canUndoLinks === true}
             undoFields={page.undoFields}
             onSaved={load}
+            onSaveBarHeight={setSaveBarHeight}
           />
 
           <div className="rounded-lg border border-dashed border-gray-300 p-4 text-gray-600">
             <p className="font-medium text-gray-900">Company default image</p>
             <p>{page.defaultImage?.label || 'Company default image · Set by Shiekh'}</p>
           </div>
+          {saveBarHeight > 0 && (
+            <div aria-hidden="true" className="sm:hidden" style={{ height: saveBarHeight }} data-testid="save-bar-spacer" />
+          )}
         </div>
       )}
 

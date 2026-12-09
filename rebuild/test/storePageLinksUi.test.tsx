@@ -318,14 +318,10 @@ describe('Marge round 1 fixes (store editor)', () => {
     expect(api.apiFetch).not.toHaveBeenCalled();
   });
 
-  it('R4: a spacer under the list matches the fixed Save bar; with nothing to save, Undo is inline (no fixed bar)', () => {
-    const { unmount } = render(<StoreLinksEditor {...base} canUndo links={[storeLink(1)]} />);
+  it('R4: with nothing to save, Undo is inline (no fixed bar)', () => {
+    render(<StoreLinksEditor {...base} canUndo links={[storeLink(1)]} />);
     expect(screen.queryByTestId('save-bar')).toBeNull();
     expect(screen.getByTestId('undo-inline').className).not.toContain('fixed');
-    fireEvent.click(screen.getByRole('button', { name: 'Move Store link 1 up' }));
-    expect(screen.getByTestId('save-bar-spacer')).toBeTruthy();
-    expect(screen.getByTestId('save-bar-spacer').className).toContain('sm:hidden');
-    unmount();
   });
 
   it('R7: after Save and after Undo, "Saved. Live within 15 minutes." is announced with role=status', async () => {

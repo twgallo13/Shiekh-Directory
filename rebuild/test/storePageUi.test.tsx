@@ -206,7 +206,7 @@ describe('store page screens', () => {
     })));
     render(<StorePageDefaultsTab getIdToken={async () => 'token'} />);
     expect(await screen.findByRole('heading', { name: 'Store landing page defaults' })).toBeTruthy();
-    expect(screen.getAllByText('Fixed tile').length).toBe(6);
+    expect(screen.getAllByText('Company link').length).toBe(6);
     expect(screen.getAllByText('Not set').length).toBe(8);
     for (const label of ['Get the app', 'Legacy rewards', 'Instagram', 'Launch Calendar', 'Sunbit card', 'Return policy']) {
       expect(screen.getByRole('heading', { name: label })).toBeTruthy();
@@ -216,7 +216,7 @@ describe('store page screens', () => {
     expect(screen.queryByText('Shiekh Card')).toBeNull();
     expect(screen.queryByRole('heading', { name: /^Rewards$/ })).toBeNull();
     expect(screen.queryByRole('heading', { name: /^Returns$/ })).toBeNull();
-    expect(screen.getByText(/The shop tile is not here/)).toBeTruthy();
+    expect(screen.getByText(/The shop button is not here/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /add tile/i })).toBeNull();
     expect(screen.queryByText(/add tile/i)).toBeNull();
     expect(screen.getByLabelText('Find-a-store page URL')).toBeTruthy();

@@ -144,7 +144,7 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
     <div className="bg-white rounded-lg border border-gray-200 p-4 lg:p-6 space-y-4">
       <div>
         <h2 className="text-lg font-semibold text-gray-900">Store landing page defaults</h2>
-        <p className="text-sm text-gray-600">Six fixed company tiles. Stores cannot add, remove, or reorder them. The shop tile is not here. Dynamic QR builds it from the Magento store ID.</p>
+        <p className="text-sm text-gray-600">Six company links shown on every store page. Each store can hide, change or move them for that store only. The shop button is not here; each store gets it from its Magento store ID.</p>
       </div>
       {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
       <StorePageSettingsPanel
@@ -200,7 +200,7 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
                 <h3 className="font-medium text-gray-900">{COMPANY_TILE_LABELS[key]}</h3>
                 <span className="inline-flex items-center gap-1 text-sm text-gray-500">
                   <Lock className="w-4 h-4" aria-hidden="true" />
-                  Fixed tile
+                  Company link
                 </span>
               </div>
               <label className="block text-sm text-gray-700" htmlFor={`tile-${key}-label`}>Label</label>

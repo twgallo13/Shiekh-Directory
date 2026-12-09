@@ -200,6 +200,9 @@ export function createStorePagesRouter(db: Firestore): Router {
           customerService: settings.customerService,
           maxLinks: MAX_LINKS_PER_STORE,
           timeZone: location.timeZone || 'America/Los_Angeles',
+          undoFields: privileged && !!lastChange && lastChange.newVersion === (page?.version ?? 0)
+            ? (lastChange.fields ?? []).filter((f) => LAYOUT_FIELDS.includes(f))
+            : [],
           canUndoLinks: privileged && !!lastChange && lastChange.fields?.some((f) => LAYOUT_FIELDS.includes(f)) && lastChange.newVersion === (page?.version ?? 0),
           defaultImage: {
             source: 'dynamic-qr',
@@ -460,6 +463,9 @@ export function registerStorePageDefaultRoutes(router: Router, db: Firestore): v
           defaultStoreImageUrl: defaultImageUrl.ok ? defaultImageUrl.href : null,
           linkGridMax: resolveLinkGridMax(data?.linkGridMax),
           customerService: resolveCustomerService(data?.customerService),
+          undoFields: data?.lastChange && Number(data.lastChange.newVersion) === Number(data?.version ?? 0) && Array.isArray(data.lastChange.fields)
+            ? data.lastChange.fields.filter((f: string) => f === 'linkGridMax' || f === 'customerService')
+            : [],
           canUndoSettings: !!data?.lastChange
             && Number(data.lastChange.newVersion) === Number(data?.version ?? 0)
             && Array.isArray(data.lastChange.fields)

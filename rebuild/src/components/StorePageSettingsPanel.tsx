@@ -1,19 +1,20 @@
 import { useEffect, useState } from 'react';
 import { FormField } from './Dialog';
 import { useAdminUnsavedChanges } from './admin/AdminUnsavedChanges';
-import { LINK_GRID_MAX_OPTIONS, validateCustomerService, type CustomerService } from '../lib/storePageLinks';
+import { LINK_GRID_MAX_OPTIONS, describeUndo, validateCustomerService, type CustomerService } from '../lib/storePageLinks';
 
 interface StorePageSettingsPanelProps {
   version: number;
   linkGridMax: number;
   customerService: CustomerService;
   canUndo: boolean;
+  undoFields?: string[];
   getIdToken: () => Promise<string>;
   onSaved: () => Promise<void> | void;
 }
 
 /** Admin only (All stores): link spots and Customer Service. */
-export function StorePageSettingsPanel({ version, linkGridMax, customerService, canUndo, getIdToken, onSaved }: StorePageSettingsPanelProps) {
+export function StorePageSettingsPanel({ version, linkGridMax, customerService, canUndo, undoFields, getIdToken, onSaved }: StorePageSettingsPanelProps) {
   const [max, setMax] = useState(String(linkGridMax));
   const [phone, setPhone] = useState(customerService.phone);
   const [email, setEmail] = useState(customerService.email);
@@ -93,6 +94,9 @@ export function StorePageSettingsPanel({ version, linkGridMax, customerService, 
           <button type="button" onClick={() => { setMax(String(linkGridMax)); setPhone(customerService.phone); setEmail(customerService.email); setError(null); }} className="py-2.5 px-4 border border-gray-300 rounded-lg font-medium min-h-[44px]">
             Cancel changes
           </button>
+        )}
+        {canUndo && !isDirty && (
+          <p className="w-full text-sm text-gray-700" data-testid="undo-sentence">{describeUndo(undoFields, 'settings')}</p>
         )}
         {canUndo && !isDirty && (
           <button type="button" onClick={() => void send('/api/app/admin/store-page-settings/undo', { expectedVersion: version }, 'Couldn\'t undo the change.')} disabled={saving} className="py-2.5 px-4 border border-gray-300 rounded-lg font-medium min-h-[44px]">

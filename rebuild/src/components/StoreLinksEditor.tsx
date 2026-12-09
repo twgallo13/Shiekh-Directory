@@ -10,6 +10,7 @@ import {
   MAX_LINKS_PER_STORE,
   buildButtons,
   countedButtons,
+  describeUndo,
   gridLayout,
   shownButtons,
   validateCompanyOverrides,
@@ -41,6 +42,7 @@ interface StoreLinksEditorProps {
   timeZone: string;
   canEdit: boolean;
   canUndo: boolean;
+  undoFields?: string[];
   onSaved: () => Promise<void> | void;
 }
 
@@ -60,7 +62,8 @@ const input = 'w-full px-3 py-2 border border-gray-300 rounded-lg min-h-[44px]';
 const arrow = 'inline-flex items-center justify-center rounded-lg border min-h-[44px] min-w-[44px]';
 const arrowOn = 'border-gray-300 text-gray-800 bg-white';
 const arrowOff = 'border-gray-200 text-gray-400 bg-gray-100 cursor-not-allowed';
-const tag = 'inline-flex items-center rounded px-1.5 py-0.5 text-xs font-medium';
+// Tags wrap their text instead of being cut off (max-w-full + normal wrapping); they never use whitespace-nowrap.
+const tag = 'inline-flex max-w-full items-center rounded px-1.5 py-0.5 text-xs font-medium break-words';
 
 const ICON_GLYPHS: Record<LinkIcon, typeof Star> = {
   standard: Link2, star: Star, bag: ShoppingBag, phone: Smartphone, calendar: Calendar, crown: Crown,
@@ -74,7 +77,7 @@ function ButtonIcon({ icon }: { icon: LinkIcon }) {
 }
 
 export function StoreLinksEditor(props: StoreLinksEditorProps) {
-  const { locationId, version, reviewUrl, shopVisible, company, linkGridMax, customerService, timeZone, canEdit, canUndo, onSaved } = props;
+  const { locationId, version, reviewUrl, shopVisible, company, linkGridMax, customerService, timeZone, canEdit, canUndo, undoFields, onSaved } = props;
   const saved = useMemo<Draft>(() => ({
     links: props.links, order: props.order, companyOverrides: props.companyOverrides, reviewFeatured: props.reviewFeatured,
   }), [props.links, props.order, props.companyOverrides, props.reviewFeatured]);
@@ -300,13 +303,17 @@ export function StoreLinksEditor(props: StoreLinksEditorProps) {
         <div className="flex items-center gap-2 min-w-0">
           <span className="sr-only">{LINK_ICON_LABELS[b.icon]}</span>
           <ButtonIcon icon={b.icon} />
-          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
             <span className="min-w-0 max-w-full truncate font-medium text-gray-900">{b.label || 'New link'}</span>
-            {b.featured && <span className={`${tag} shrink-0 whitespace-nowrap bg-amber-100 text-amber-900`}><span aria-hidden="true">★&nbsp;</span>Featured</span>}
-            {b.custom && !b.hidden && <span className={`${tag} shrink-0 whitespace-nowrap bg-blue-100 text-blue-900`}>Custom for this store</span>}
-            {b.hidden && <span className={`${tag} shrink-0 whitespace-nowrap bg-gray-200 text-gray-900`}>Hidden on this store</span>}
-            {b.status === 'scheduled' && b.startDate && <span className={`${tag} shrink-0 whitespace-nowrap bg-gray-200 text-gray-900`}>Starts {shortDate(b.startDate)}</span>}
-            {b.status === 'ended' && <span className={`${tag} shrink-0 whitespace-nowrap bg-gray-200 text-gray-900`}>Ended</span>}
+            {(b.featured || (b.custom && !b.hidden) || b.hidden || (b.status === 'scheduled' && !!b.startDate) || b.status === 'ended') && (
+              <span className="flex min-w-0 flex-wrap gap-1" data-testid={`tags-${b.ref}`}>
+                {b.featured && <span className={`${tag} bg-amber-100 text-amber-900`}><span aria-hidden="true">★&nbsp;</span>Featured</span>}
+                {b.custom && !b.hidden && <span className={`${tag} bg-blue-100 text-blue-900`}>Custom for this store</span>}
+                {b.hidden && <span className={`${tag} bg-gray-200 text-gray-900`}>Hidden on this store</span>}
+                {b.status === 'scheduled' && b.startDate && <span className={`${tag} bg-gray-200 text-gray-900`}>Starts {shortDate(b.startDate)}</span>}
+                {b.status === 'ended' && <span className={`${tag} bg-gray-200 text-gray-900`}>Ended</span>}
+              </span>
+            )}
           </span>
           {canEdit && (
             <>
@@ -387,9 +394,12 @@ export function StoreLinksEditor(props: StoreLinksEditorProps) {
               </>
             )}
             {canUndo && !isDirty && (
+              <>
+              <p className="w-full text-sm text-gray-700" data-testid="undo-sentence">{describeUndo(undoFields, 'store')}</p>
               <button type="button" onClick={() => void send(`/api/app/store-pages/${locationId}/links/undo`, 'POST', { expectedVersion: version }, 'Couldn\'t undo the change.')} disabled={saving} className="py-2.5 px-4 border border-gray-300 rounded-lg font-medium min-h-[44px]">
                 Undo last change
               </button>
+              </>
             )}
           </div>
         </div>

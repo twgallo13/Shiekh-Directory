@@ -16,6 +16,7 @@ interface DefaultsPayload {
   linkGridMax?: number;
   customerService?: CustomerService;
   canUndoSettings?: boolean;
+  undoFields?: string[];
   defaultImage: { source: string; label: string };
 }
 
@@ -152,6 +153,7 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
         linkGridMax={defaults.linkGridMax ?? 9}
         customerService={defaults.customerService ?? CS_FALLBACK}
         canUndo={defaults.canUndoSettings === true}
+        undoFields={defaults.undoFields}
         getIdToken={getIdToken}
         onSaved={refreshSettings}
       />

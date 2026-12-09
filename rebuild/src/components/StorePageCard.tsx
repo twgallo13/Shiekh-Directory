@@ -47,6 +47,7 @@ interface StorePageData {
   maxLinks?: number;
   timeZone?: string;
   canUndoLinks?: boolean;
+  undoFields?: string[];
   defaultImage: { source: string; label: string };
 }
 
@@ -466,6 +467,7 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
             timeZone={page.timeZone ?? 'America/Los_Angeles'}
             canEdit={privileged}
             canUndo={page.canUndoLinks === true}
+            undoFields={page.undoFields}
             onSaved={load}
           />
 

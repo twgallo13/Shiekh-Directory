@@ -119,6 +119,7 @@ describe('store links, link spots and Customer Service API (P2)', () => {
     assert.deepEqual(JSON.parse(entry.changes[0].newValue).map((l: { id: string }) => l.id), ['t1', 't5']);
     const read = await json(await api(`/api/app/store-pages/${storeId}`, 'test-token-steward'));
     assert.equal(read.data.canUndoLinks, true);
+    assert.deepEqual(read.data.undoFields, ['links'], 'the screen can say what undo restores');
 
     const leaderUndo = await api(`/api/app/store-pages/${storeId}/links/undo`, 'test-token-leader', { method: 'POST', body: JSON.stringify({ expectedVersion: v + 1 }) });
     assert.equal(leaderUndo.status, 403);
@@ -190,6 +191,8 @@ describe('store links, link spots and Customer Service API (P2)', () => {
     assert.equal(feed.linkGridMax, 6);
     assert.deepEqual(feed.customerService, { phone: '', email: 'support@shiekh.com' });
 
+    const afterSave = await json(await api('/api/app/admin/store-page-defaults', 'test-token-admin'));
+    assert.deepEqual(afterSave.data.undoFields.sort(), ['customerService', 'linkGridMax']);
     const undo = await api('/api/app/admin/store-page-settings/undo', 'test-token-admin', { method: 'POST', body: JSON.stringify({ expectedVersion: v + 1 }) });
     assert.equal(undo.status, 200);
     const restored = await json(undo);

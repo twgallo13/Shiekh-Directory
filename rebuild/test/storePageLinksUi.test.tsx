@@ -318,4 +318,64 @@ describe('phone row summary: icon, name, tags', () => {
     expect(screen.getByTestId('row-store:s1').querySelector('[data-testid="icon-standard"]')).toBeTruthy();
     expect(screen.getByTestId('row-review').querySelector('[data-testid="icon-star"]')).toBeTruthy();
   });
+
+  it('tags can wrap (never nowrap or shrink-0) so a long tag stays readable at 390 px', () => {
+    render(<StoreLinksEditor
+      locationId="loc-1" version={3} reviewUrl="https://g.page/r/x/review" shopVisible
+      company={[{ key: 'rewards', label: 'Rewards', url: 'https://www.shiekh.com/rewards', show: true }, { key: 'instagram', label: 'Instagram', url: 'https://www.instagram.com/x', show: true }]}
+      links={[storeLink(1, { label: 'Raffle', startDate: '2099-01-01' })]}
+      order={[]} companyOverrides={{ rewards: { label: 'Ours' }, instagram: { hidden: true } }} reviewFeatured
+      linkGridMax={9} customerService={cs} timeZone="America/Los_Angeles" canEdit canUndo={false} onSaved={vi.fn()}
+    />);
+    const lines = Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="tags-"]'));
+    expect(lines.length).toBeGreaterThanOrEqual(4);
+    const tagEls = lines.flatMap((line) => Array.from(line.children) as HTMLElement[]);
+    const texts = tagEls.map((t) => t.textContent);
+    for (const want of ['Custom for this store', 'Hidden on this store', 'Featured']) expect(texts.some((t) => t?.includes(want)), want).toBe(true);
+    expect(texts.some((t) => t?.startsWith('Starts '))).toBe(true);
+    for (const el of tagEls) {
+      expect(el.className, el.textContent || '').not.toMatch(/whitespace-nowrap|shrink-0|truncate/);
+      expect(el.className).toContain('max-w-full');
+      // The tag line sits below the name, in its own wrapping container.
+      const line = el.closest('[data-testid^="tags-"]') as HTMLElement;
+      expect(line.className).toContain('flex-wrap');
+      expect(line.previousElementSibling?.className).toContain('truncate');
+    }
+  });
+});
+
+describe('undo sentence (plan §4.6)', () => {
+  afterEach(() => cleanup());
+  const storeProps = {
+    locationId: 'loc-1', version: 3, reviewUrl: null, shopVisible: false, company: [], links: [storeLink(1)], order: [] as string[],
+    companyOverrides: {}, reviewFeatured: true, linkGridMax: 9, customerService: cs, timeZone: 'America/Los_Angeles', canEdit: true, onSaved: vi.fn(),
+  };
+
+  it('store editor says what undo puts back, from the last change', () => {
+    render(<StoreLinksEditor {...storeProps} canUndo undoFields={['links', 'order']} />);
+    expect(screen.getByTestId('undo-sentence').textContent).toBe('Undo will put back the store links and the button order as they were before your last save.');
+    expect(screen.getByRole('button', { name: 'Undo last change' })).toBeTruthy();
+  });
+
+  it('store editor falls back to a plain general sentence when the fields are unknown', () => {
+    render(<StoreLinksEditor {...storeProps} canUndo />);
+    expect(screen.getByTestId('undo-sentence').textContent).toBe('Undo will put back the buttons as they were before your last save.');
+  });
+
+  it('no sentence and no button when undo is not allowed', () => {
+    render(<StoreLinksEditor {...storeProps} canUndo={false} undoFields={['links']} />);
+    expect(screen.queryByTestId('undo-sentence')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo last change' })).toBeNull();
+  });
+
+  it('All stores panel says what undo puts back', () => {
+    render(<StorePageSettingsPanel version={4} linkGridMax={9} customerService={cs} canUndo undoFields={['linkGridMax']} getIdToken={async () => 't'} onSaved={vi.fn()} />);
+    expect(screen.getByTestId('undo-sentence').textContent).toBe('Undo will put back the visible link spots as they were before your last save.');
+    cleanup();
+    render(<StorePageSettingsPanel version={4} linkGridMax={9} customerService={cs} canUndo undoFields={['linkGridMax', 'customerService']} getIdToken={async () => 't'} onSaved={vi.fn()} />);
+    expect(screen.getByTestId('undo-sentence').textContent).toBe('Undo will put back the visible link spots and the Customer Service phone and email as they were before your last save.');
+    cleanup();
+    render(<StorePageSettingsPanel version={4} linkGridMax={9} customerService={cs} canUndo getIdToken={async () => 't'} onSaved={vi.fn()} />);
+    expect(screen.getByTestId('undo-sentence').textContent).toBe('Undo will put back these settings as they were before your last save.');
+  });
 });

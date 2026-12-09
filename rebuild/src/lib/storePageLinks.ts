@@ -405,3 +405,33 @@ export function hasStoreLayout(page: { links?: unknown; order?: unknown; company
     || (!!page.companyOverrides && typeof page.companyOverrides === 'object' && Object.keys(page.companyOverrides).length > 0)
     || page.reviewFeatured === false;
 }
+
+/* Undo sentence (plan §4.6): says what "Undo last change" will put back. */
+const UNDO_WORDS: Record<string, string> = {
+  links: 'the store links',
+  order: 'the button order',
+  companyOverrides: 'the company link changes for this store',
+  reviewFeatured: 'the Featured setting of the review button',
+  linkGridMax: 'the visible link spots',
+  customerService: 'the Customer Service phone and email',
+};
+
+const SINGULAR = ['reviewFeatured'];
+
+function joinWords(words: string[]): string {
+  if (words.length <= 1) return words.join('');
+  return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+}
+
+export function describeUndo(fields: unknown, scope: 'store' | 'settings'): string {
+  const keys = Array.isArray(fields)
+    ? (fields as unknown[]).filter((f): f is string => typeof f === 'string' && f in UNDO_WORDS)
+    : [];
+  const words = keys.map((f) => UNDO_WORDS[f]);
+  if (words.length === 0) {
+    return scope === 'store'
+      ? 'Undo will put back the buttons as they were before your last save.'
+      : 'Undo will put back these settings as they were before your last save.';
+  }
+  return `Undo will put back ${joinWords(words)} as ${words.length > 1 || keys.some((k) => SINGULAR.indexOf(k) < 0) ? 'they were' : 'it was'} before your last save.`;
+}

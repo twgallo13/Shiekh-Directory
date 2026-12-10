@@ -159,10 +159,15 @@ npm run dev:server
 **Run lint and tests** (from `rebuild/`):
 ```bash
 npm run lint
-GCLOUD_PROJECT=shiekh-directory-v2 npm test
+GCLOUD_PROJECT=shiekh-directory-v2 \
+STORE_AUTH_TOKEN_SECRET=local-dummy-secret-at-least-32-chars \
+STORE_SESSION_SECRET=local-session-secret-at-least-32-chars \
+npm test
 ```
 
 > **Important:** The `GCLOUD_PROJECT` must match the project the servers use. Without it, tests seed users to a placeholder project while the servers read from a different one, causing 403 errors.
+
+> **Important:** The `STORE_AUTH_TOKEN_SECRET` and `STORE_SESSION_SECRET` must match the values used by the servers. Tests that hash session IDs or tokens will fail with 401 if the secrets differ. Use the same dummy values shown above for both servers and tests.
 
 ### API Endpoints
 

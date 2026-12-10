@@ -61,6 +61,14 @@ jobs:
           AUTH_SECRET=$(openssl rand -base64 48)
           SESSION_SECRET=$(openssl rand -base64 48)
 
+          # Mask secrets to prevent them from appearing in logs
+          echo "::add-mask::$AUTH_SECRET"
+          echo "::add-mask::$SESSION_SECRET"
+
+          # Export secrets for subsequent steps (tests need the same values)
+          echo "STORE_AUTH_TOKEN_SECRET=$AUTH_SECRET" >> $GITHUB_ENV
+          echo "STORE_SESSION_SECRET=$SESSION_SECRET" >> $GITHUB_ENV
+
           # Start server on port 3001
           FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 \
           FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \

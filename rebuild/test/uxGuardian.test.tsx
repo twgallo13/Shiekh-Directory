@@ -90,9 +90,9 @@ describe('Phone drawer navigation role-based visibility', () => {
       const peopleLinks = screen.queryAllByText('People');
       expect(peopleLinks.length > 0).toBe(isStewardOrAdmin);
       
-      // Admin link should only show for Admin
+      // Admin link shows for Steward and Admin (a Steward only gets the read-only All stores page there)
       const adminLinks = screen.queryAllByText('Admin');
-      expect(adminLinks.length > 0).toBe(isAdmin);
+      expect(adminLinks.length > 0).toBe(isStewardOrAdmin);
       
       // My Requests and Sign Out should always be visible in drawer
       expect(screen.getAllByText('My Requests').length).toBeGreaterThan(0);

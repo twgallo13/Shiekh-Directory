@@ -161,8 +161,8 @@ describe('store page screens', () => {
       </MemoryRouter>,
     );
     expect(await screen.findByRole('heading', { name: 'Store landing page' })).toBeTruthy();
-    expect(await screen.findByText('Set by Shiekh')).toBeTruthy();
-    expect(screen.getAllByText('Not set').length).toBeGreaterThan(0);
+    // P2: the old locked tile list is replaced by the store buttons list and preview.
+    expect(await screen.findByText('Buttons on this store\'s page')).toBeTruthy();
     expect(screen.getByText('Company default image · Set by Shiekh')).toBeTruthy();
     fireEvent.click(screen.getByRole('switch'));
     expect(api.apiPost).not.toHaveBeenCalled();
@@ -189,7 +189,8 @@ describe('store page screens', () => {
     expect(await screen.findByRole('heading', { name: 'Store landing page' })).toBeTruthy();
     expect(await screen.findByText('Live')).toBeTruthy();
     expect(screen.queryByRole('switch')).toBeNull();
-    expect(screen.getByText(/Theo adds IDs Monday/)).toBeTruthy();
+    expect(screen.getByText(/It turns on the Shop this store button/)).toBeTruthy();
+    expect(screen.queryByText(/Theo adds IDs/)).toBeNull();
   });
 
   it('Admin tab has no add-tile control', async () => {
@@ -206,7 +207,7 @@ describe('store page screens', () => {
     })));
     render(<StorePageDefaultsTab getIdToken={async () => 'token'} />);
     expect(await screen.findByRole('heading', { name: 'Store landing page defaults' })).toBeTruthy();
-    expect(screen.getAllByText('Fixed tile').length).toBe(6);
+    expect(screen.getAllByText('Company link').length).toBe(6);
     expect(screen.getAllByText('Not set').length).toBe(8);
     for (const label of ['Get the app', 'Legacy rewards', 'Instagram', 'Launch Calendar', 'Sunbit card', 'Return policy']) {
       expect(screen.getByRole('heading', { name: label })).toBeTruthy();
@@ -216,16 +217,31 @@ describe('store page screens', () => {
     expect(screen.queryByText('Shiekh Card')).toBeNull();
     expect(screen.queryByRole('heading', { name: /^Rewards$/ })).toBeNull();
     expect(screen.queryByRole('heading', { name: /^Returns$/ })).toBeNull();
-    expect(screen.getByText(/The shop tile is not here/)).toBeTruthy();
+    expect(screen.getByText(/The shop button is not here/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /add tile/i })).toBeNull();
     expect(screen.queryByText(/add tile/i)).toBeNull();
     expect(screen.getByLabelText('Find-a-store page URL')).toBeTruthy();
     expect(screen.getByLabelText('Default store image URL')).toBeTruthy();
     expect(screen.getByText('The image file stays at the default store image URL. Leave that field blank and the public feed omits it.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Find-a-store page URL'), { target: { value: 'http://www.shiekh.com/stores' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save store landing page defaults' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save company links' }));
     expect(screen.getByText('Link must start with https.')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('a load error offers Try again (Marge R11)', async () => {
+    api.apiGet.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) });
+    api.apiGet.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ data: pageFixture(true) }) });
+    const admin: AuthUser = { uid: 'admin', email: 'admin@test.com', role: 'Admin', displayName: 'Admin' };
+    render(
+      <MemoryRouter>
+        <StorePageCard locationId="loc-1" storeNumber="48" lifecycle="active" authUser={admin} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Couldn't load the store landing page.")).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Live')).toBeTruthy();
+    expect(screen.queryByText("Couldn't load the store landing page.")).toBeNull();
   });
 
   it('opens the store page in a new tab, and disables the link when the page is off', async () => {
@@ -281,5 +297,39 @@ describe('store page screens', () => {
     );
     expect(await screen.findByText('Store website URL')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit store website URL' })).toBeNull();
+  });
+
+  it('R4: the phone spacer for the fixed Save bar comes after the Company default image box, not inside the editor', async () => {
+    api.apiGet.mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: pageFixture(true) }) });
+    const admin: AuthUser = { uid: 'admin', email: 'admin@test.com', role: 'Admin', displayName: 'Admin' };
+    render(
+      <MemoryRouter>
+        <StorePageCard locationId="loc-1" storeNumber="48" lifecycle="active" authUser={admin} />
+      </MemoryRouter>,
+    );
+    await screen.findByText('Company default image');
+    expect(screen.queryByTestId('save-bar-spacer')).toBeNull();
+    // jsdom has no layout: give the fixed Save bar a measured height of 120 px.
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const h = this.getAttribute('data-testid') === 'save-bar' ? 120 : 0;
+      return { height: h, width: 390, top: 0, left: 0, bottom: h, right: 390, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add a link' }));
+    expect(screen.getByTestId('save-bar')).toBeTruthy();
+    const spacer = screen.getByTestId('save-bar-spacer');
+    const imageBox = screen.getByText('Company default image').closest('div') as HTMLElement;
+    const editor = screen.getByTestId('link-grid-preview');
+    // The spacer is not inside the buttons editor...
+    expect(editor.closest('section')?.contains(spacer)).toBe(false);
+    // ...and it comes after the Company default image box in the page order.
+    expect(imageBox.compareDocumentPosition(spacer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(spacer.nextElementSibling).toBeNull();
+    expect(spacer.className).toContain('sm:hidden');
+    expect(spacer.style.height).toBe('120px');
+    rectSpy.mockRestore();
+    // Cancel removes the fixed bar and the spacer.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel changes' }));
+    expect(screen.queryByTestId('save-bar')).toBeNull();
+    expect(screen.queryByTestId('save-bar-spacer')).toBeNull();
   });
 });

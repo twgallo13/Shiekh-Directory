@@ -1,0 +1,12 @@
+{
+  "storeNumber": "9012",
+  "status": "Active",
+  "pageEnabled": false,
+  "name": "Example Store Off",
+  "address": {
+    "city": "Exampleton",
+    "state": "CA"
+  },
+  "reviewUrl": "https://g.page/r/EXAMPLE9011/review",
+  "websiteUrl": "https://www.shiekh.com/stores/example-9011"
+}

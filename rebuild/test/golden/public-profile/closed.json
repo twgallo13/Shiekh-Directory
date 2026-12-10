@@ -1,0 +1,86 @@
+{
+  "storeNumber": "9014",
+  "status": "Temporarily Closed",
+  "pageEnabled": true,
+  "updatedAt": "2026-01-15T12:00:00.000Z",
+  "name": "Example Store Closed",
+  "mallOrCenterName": "Example Mall",
+  "address": {
+    "street": "1 Example Way",
+    "suite": "Unit 4",
+    "city": "Exampleton",
+    "state": "CA",
+    "zip": "90001"
+  },
+  "timeZone": "America/Los_Angeles",
+  "phone": "+12135550142",
+  "hours": {
+    "weekly": {
+      "monday": {
+        "closed": false,
+        "intervals": [
+          {
+            "open": "10:00",
+            "close": "20:00"
+          }
+        ]
+      },
+      "tuesday": {
+        "closed": false,
+        "intervals": [
+          {
+            "open": "10:00",
+            "close": "18:00"
+          },
+          {
+            "open": "19:00",
+            "close": "21:00"
+          }
+        ]
+      },
+      "wednesday": {
+        "closed": false,
+        "intervals": [
+          {
+            "open": "22:00",
+            "close": "02:00"
+          }
+        ]
+      },
+      "thursday": {
+        "closed": true,
+        "intervals": []
+      },
+      "friday": {
+        "closed": false,
+        "intervals": [
+          {
+            "open": "10:00",
+            "close": "21:00"
+          }
+        ]
+      },
+      "saturday": {
+        "closed": false,
+        "intervals": [
+          {
+            "open": "10:00",
+            "close": "21:00"
+          }
+        ]
+      },
+      "sunday": {
+        "closed": true,
+        "intervals": []
+      }
+    },
+    "exceptions": []
+  },
+  "temporaryClosure": {
+    "publicExplanation": "Closed for an example repair.",
+    "reopensOn": "2099-01-10"
+  },
+  "reviewUrl": "https://g.page/r/EXAMPLE9011/review",
+  "websiteUrl": "https://www.shiekh.com/stores/example-9011",
+  "magentoStoreId": "4207"
+}

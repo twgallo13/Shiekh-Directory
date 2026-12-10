@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "rate_limit_unavailable",
+    "message": "The service could not check the rate limit. Try again in 5 seconds.",
+    "requestId": "EXAMPLE-REQUEST-ID"
+  }
+}

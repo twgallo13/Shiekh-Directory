@@ -1,7 +1,7 @@
 import type { MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
-import { ADMIN_GROUPS, ADMIN_SECTIONS, adminSectionPath, type AdminSectionId } from './adminSections';
+import { ADMIN_GROUPS, ADMIN_SECTIONS, adminSectionPath, type AdminSection, type AdminSectionId } from './adminSections';
 import { useAdminNavigate } from './AdminUnsavedChanges';
 
 /**
@@ -10,7 +10,7 @@ import { useAdminNavigate } from './AdminUnsavedChanges';
  * - variant "list": full-width list below 1024px (phones, tablets in portrait).
  * Real links, so Tab reaches every item and Enter opens it.
  */
-export function AdminNav({ activeId, variant }: { activeId?: AdminSectionId; variant: 'sidebar' | 'list' }) {
+export function AdminNav({ activeId, variant, sections = ADMIN_SECTIONS }: { activeId?: AdminSectionId; variant: 'sidebar' | 'list'; sections?: AdminSection[] }) {
   const adminNavigate = useAdminNavigate();
 
   const onClick = (event: MouseEvent<HTMLAnchorElement>, to: string) => {
@@ -26,7 +26,8 @@ export function AdminNav({ activeId, variant }: { activeId?: AdminSectionId; var
     <nav aria-label="Admin sections" data-admin-nav={variant}>
       <div className={isList ? 'space-y-6' : 'space-y-5'}>
         {ADMIN_GROUPS.map((group) => {
-          const items = ADMIN_SECTIONS.filter((s) => s.group === group.id);
+          const items = sections.filter((s) => s.group === group.id);
+          if (items.length === 0) return null;
           const headingId = `admin-nav-${variant}-${group.id}`;
           return (
             <div key={group.id} role="group" aria-labelledby={headingId}>

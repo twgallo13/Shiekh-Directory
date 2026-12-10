@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "invalid_store_number",
+    "message": "Store number must be digits only.",
+    "requestId": "EXAMPLE-REQUEST-ID"
+  }
+}

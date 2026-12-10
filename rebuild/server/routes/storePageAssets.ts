@@ -649,3 +649,30 @@ export async function runAssetCleanupDryRun(db: Firestore): Promise<{
 
   return { checked, eligible, referenced, wouldDelete };
 }
+
+export async function getActiveLogoUrl(db: Firestore): Promise<string | null> {
+  const defaultsSnap = await db.collection('settings').doc('storePageDefaults').get();
+  const data = defaultsSnap.data();
+  const logoAssetId = data?.brand?.logoAssetId;
+  if (!logoAssetId || typeof logoAssetId !== 'string') return null;
+
+  const assetSnap = await db.collection('storePageAssets').doc(logoAssetId).get();
+  if (!assetSnap.exists) return null;
+
+  const asset = assetSnap.data() as AssetDoc;
+  if (asset.status !== 'active') return null;
+
+  return `https://directory.shiekh.store/store-assets/${logoAssetId}`;
+}
+
+export async function getActivePhotoUrl(db: Firestore, photoAssetId: string | null | undefined): Promise<string | null> {
+  if (!photoAssetId || typeof photoAssetId !== 'string') return null;
+
+  const assetSnap = await db.collection('storePageAssets').doc(photoAssetId).get();
+  if (!assetSnap.exists) return null;
+
+  const asset = assetSnap.data() as AssetDoc;
+  if (asset.status !== 'active') return null;
+
+  return `https://directory.shiekh.store/store-assets/${photoAssetId}`;
+}

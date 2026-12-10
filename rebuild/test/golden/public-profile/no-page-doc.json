@@ -1,0 +1,12 @@
+{
+  "storeNumber": "9015",
+  "status": "Active",
+  "pageEnabled": false,
+  "name": "Example Store No Page Doc",
+  "address": {
+    "city": "Exampleton",
+    "state": "CA"
+  },
+  "reviewUrl": null,
+  "websiteUrl": null
+}

@@ -179,7 +179,8 @@ describe('Admin menu: access is unchanged (T1-T3)', () => {
     ]);
   });
 
-  for (const role of ['Steward', 'Leader', 'Store', 'Viewer']) {
+  // Stewards are covered in stewardAdminUi.test.tsx: they may open only the read-only All stores section.
+  for (const role of ['Leader', 'Store', 'Viewer']) {
     it(`T2 ${role}: no Admin link, and /admin plus every /admin/<id> shows Access Denied with no admin calls`, async () => {
       auth.role = role;
       for (const p of ['/admin', ...EXPECTED_IDS.map((id) => `/admin/${id}`)]) {
@@ -197,15 +198,17 @@ describe('Admin menu: access is unchanged (T1-T3)', () => {
     });
   }
 
-  it('T3 server and Firestore rules are untouched by this change (admin router still Admin-only)', () => {
+  it('T3 server admin router is still Admin-only; the page lets in Admin plus a view-only Steward', () => {
     const adminRouter = readFileSync(resolve(__dirname, '../server/routes/admin.ts'), 'utf8');
     expect(adminRouter).toContain("authUser.role !== 'Admin'");
     expect(adminRouter).toContain("code: 'access_denied'");
     const view = readFileSync(resolve(__dirname, '../src/components/AdminView.tsx'), 'utf8');
-    expect(view).toContain("if (authUser?.role !== 'Admin') {");
+    // Only Admin and Steward get in; a Steward sees just the read-only All stores section.
+    expect(view).toContain("if (role !== 'Admin' && role !== 'Steward') {");
+    expect(view).toContain('if (section && !sections.some((s) => s.id === section.id)) {');
     const layout = readFileSync(resolve(__dirname, '../src/components/AppLayout.tsx'), 'utf8');
-    expect(layout).toContain("const isAdmin = authUser?.role === 'Admin';");
-    expect((layout.match(/\{isAdmin && \(/g) || []).length).toBe(2);
+    expect(layout).toContain("const isStewardOrAdmin = authUser?.role === 'Steward' || authUser?.role === 'Admin';");
+    expect(layout).not.toContain("const isAdmin = ");
   });
 });
 

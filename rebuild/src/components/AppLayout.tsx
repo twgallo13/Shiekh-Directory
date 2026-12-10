@@ -35,7 +35,6 @@ export function AppLayout({ children }: AppLayoutProps) {
   const showHolidaysLink = authUser && (authUser.role === 'Admin' || authUser.role === 'Steward');
   const isLeaderOrAbove = authUser?.role === 'Leader' || authUser?.role === 'Steward' || authUser?.role === 'Admin';
   const isStewardOrAdmin = authUser?.role === 'Steward' || authUser?.role === 'Admin';
-  const isAdmin = authUser?.role === 'Admin';
   const canPrint = isLeaderOrAbove;
 
   const hasToolsItems = showHolidaysLink || isLeaderOrAbove || canPrint;
@@ -266,7 +265,7 @@ export function AppLayout({ children }: AppLayoutProps) {
                 </>
               )}
 
-              {isAdmin && (
+              {isStewardOrAdmin && (
                 <NavLink
                   onClick={() => handleNavigation('/admin')}
                   isActive={isAdminPath(location.pathname)}
@@ -497,7 +496,7 @@ export function AppLayout({ children }: AppLayoutProps) {
                   </>
                 )}
 
-                {isAdmin && (
+                {isStewardOrAdmin && (
                   <>
                     <div className="border-t border-gray-100 my-2" />
                     <MobileMenuItem

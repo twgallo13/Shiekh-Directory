@@ -34,7 +34,7 @@ import { createInvitationsRouter } from './routes/invitations';
 import { createEmailSettingsRouter } from './routes/emailSettings';
 import { createWorkflowRulesRouter } from './routes/workflowRules';
 import { createSignInSettingsRouter } from './routes/signInSettings';
-import { createStorePagesRouter } from './routes/storePages';
+import { createStorePagesRouter, createStorePageDefaultsViewRouter } from './routes/storePages';
 import { createPublicProfileRouter } from './routes/publicProfile';
 import { createStorePageAssetsRouter, serveStoreAsset } from './routes/storePageAssets';
 import { createFirestoreClient } from './firebase';
@@ -81,6 +81,7 @@ app.use('/api/app/workflow-rules', createWorkflowRulesRouter(db));
 app.use('/api/app/signin-settings', createSignInSettingsRouter(db));
 app.use('/api/app/store-pages', createStorePagesRouter(db));
 app.use('/api/app/store-page-assets', createStorePageAssetsRouter(db));
+app.use('/api/app/store-page-defaults-view', createStorePageDefaultsViewRouter(db));
 app.use('/api/store-auth', createOptionalAuthMiddleware(db), createAuthUserMiddleware(db), createStoreAuthRouter(db));
 
 // Legacy API routes (v1/v2/v3)

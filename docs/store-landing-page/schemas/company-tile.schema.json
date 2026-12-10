@@ -1,0 +1,642 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://directory.shiekh.store/docs/store-landing-page/schemas/company-tile.schema.json",
+  "type": "object",
+  "required": [
+    "key",
+    "label",
+    "url",
+    "order"
+  ],
+  "properties": {
+    "key": {
+      "enum": [
+        "app",
+        "rewards",
+        "instagram",
+        "launch",
+        "card",
+        "returns"
+      ]
+    },
+    "label": {
+      "type": "string",
+      "maxLength": 40
+    },
+    "url": {
+      "type": "string",
+      "format": "uri",
+      "description": "https only, on an allowed host. For the app tile this is the iOS link, or the Android link when there is no iOS link."
+    },
+    "iosUrl": {
+      "type": "string",
+      "format": "uri",
+      "description": "App tile only. Present only when set."
+    },
+    "androidUrl": {
+      "type": "string",
+      "format": "uri",
+      "description": "App tile only. Present only when set."
+    },
+    "order": {
+      "type": "integer",
+      "description": "Page slot: app 3, rewards 4, instagram 5, launch 6, card 7, returns 8."
+    }
+  },
+  "$defs": {
+    "TimeInterval": {
+      "type": "object",
+      "required": [
+        "open",
+        "close"
+      ],
+      "properties": {
+        "open": {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "close": {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        }
+      }
+    },
+    "DayHours": {
+      "type": "object",
+      "required": [
+        "closed",
+        "intervals"
+      ],
+      "properties": {
+        "closed": {
+          "type": "boolean"
+        },
+        "intervals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TimeInterval"
+          }
+        },
+        "unknown": {
+          "type": "boolean",
+          "description": "Present and true when the store has not saved hours for this day. Do not show it as closed."
+        }
+      }
+    },
+    "HoursException": {
+      "type": "object",
+      "required": [
+        "type",
+        "label",
+        "startDate",
+        "endDate",
+        "closed",
+        "intervals"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "holiday",
+            "special"
+          ]
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "startDate": {
+          "type": "string",
+          "format": "date"
+        },
+        "endDate": {
+          "type": "string",
+          "format": "date"
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "intervals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TimeInterval"
+          }
+        }
+      }
+    },
+    "Hours": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Null when the store has no saved weekly hours.",
+      "required": [
+        "weekly",
+        "exceptions"
+      ],
+      "properties": {
+        "weekly": {
+          "type": "object",
+          "required": [
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+            "sunday"
+          ],
+          "properties": {
+            "monday": {
+              "$ref": "#/$defs/DayHours"
+            },
+            "tuesday": {
+              "$ref": "#/$defs/DayHours"
+            },
+            "wednesday": {
+              "$ref": "#/$defs/DayHours"
+            },
+            "thursday": {
+              "$ref": "#/$defs/DayHours"
+            },
+            "friday": {
+              "$ref": "#/$defs/DayHours"
+            },
+            "saturday": {
+              "$ref": "#/$defs/DayHours"
+            },
+            "sunday": {
+              "$ref": "#/$defs/DayHours"
+            }
+          }
+        },
+        "exceptions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HoursException"
+          }
+        }
+      }
+    },
+    "TemporaryClosure": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "publicExplanation",
+        "reopensOn"
+      ],
+      "properties": {
+        "publicExplanation": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "reopensOn": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Date part (YYYY-MM-DD) of the end of the closure, or null."
+        }
+      }
+    },
+    "LiveAddress": {
+      "type": "object",
+      "required": [
+        "street",
+        "suite",
+        "city",
+        "state",
+        "zip"
+      ],
+      "properties": {
+        "street": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "suite": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "state": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "zip": {
+          "type": "string",
+          "maxLength": 20
+        }
+      }
+    },
+    "PageOffAddress": {
+      "type": "object",
+      "required": [
+        "city",
+        "state"
+      ],
+      "properties": {
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "state": {
+          "type": "string",
+          "maxLength": 40
+        }
+      }
+    },
+    "LiveStore": {
+      "type": "object",
+      "description": "Store with its page switched on. Every field is always present except phone.",
+      "required": [
+        "storeNumber",
+        "status",
+        "pageEnabled",
+        "updatedAt",
+        "name",
+        "mallOrCenterName",
+        "address",
+        "timeZone",
+        "hours",
+        "temporaryClosure",
+        "reviewUrl",
+        "websiteUrl",
+        "magentoStoreId"
+      ],
+      "properties": {
+        "storeNumber": {
+          "type": "string",
+          "description": "Digits, leading zeros kept. Max 20 characters."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Active",
+            "Temporarily Closed"
+          ]
+        },
+        "pageEnabled": {
+          "const": true
+        },
+        "updatedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "When the page settings last changed. Null if never recorded."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "mallOrCenterName": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Empty string when none."
+        },
+        "address": {
+          "$ref": "#/$defs/LiveAddress"
+        },
+        "timeZone": {
+          "type": "string",
+          "description": "IANA time zone name, for example America/Los_Angeles."
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "E.164 number. Omitted unless the store marked its phone public."
+        },
+        "hours": {
+          "$ref": "#/$defs/Hours"
+        },
+        "temporaryClosure": {
+          "$ref": "#/$defs/TemporaryClosure"
+        },
+        "reviewUrl": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uri",
+          "description": "Google review link. Null unless it passes the https and host check."
+        },
+        "websiteUrl": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uri",
+          "description": "Store page on shiekh.com or www.shiekh.com. Null unless it passes the check."
+        },
+        "magentoStoreId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[1-9][0-9]{0,5}$"
+        },
+        "blocks": {
+          "type": "array",
+          "description": "Every button on this store's page, in page order (featured first): the review button, the shop button, company links (with this store's changes, hidden ones left out) and the store's own links. Sent only when the store changed its buttons; when it is missing, build the page from reviewUrl, magentoStoreId and companyTiles as before. Show only status active. Ignore block types you do not know.",
+          "items": {
+            "$ref": "#/$defs/StoreBlock"
+          }
+        }
+      }
+    },
+    "PageOffStore": {
+      "type": "object",
+      "description": "Store whose page is off (also used when the store has no page settings yet). Only these fields are sent.",
+      "required": [
+        "storeNumber",
+        "status",
+        "pageEnabled",
+        "name",
+        "address",
+        "reviewUrl",
+        "websiteUrl"
+      ],
+      "properties": {
+        "storeNumber": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Active",
+            "Temporarily Closed"
+          ]
+        },
+        "pageEnabled": {
+          "const": false
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "address": {
+          "$ref": "#/$defs/PageOffAddress"
+        },
+        "reviewUrl": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uri"
+        },
+        "websiteUrl": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uri"
+        }
+      }
+    },
+    "RetiredStore": {
+      "type": "object",
+      "description": "Retired store. Only these fields are sent.",
+      "required": [
+        "storeNumber",
+        "status",
+        "name"
+      ],
+      "properties": {
+        "storeNumber": {
+          "type": "string"
+        },
+        "status": {
+          "const": "Retired"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 100
+        }
+      }
+    },
+    "Store": {
+      "description": "One store. Which shape you get depends on the store: retired, page off, or page on. Readers must ignore fields they do not know.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/LiveStore"
+        },
+        {
+          "$ref": "#/$defs/PageOffStore"
+        },
+        {
+          "$ref": "#/$defs/RetiredStore"
+        }
+      ]
+    },
+    "StoresResponse": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "generatedAt",
+        "companyTiles",
+        "stores"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "public-profile.v1"
+        },
+        "generatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "companyTiles": {
+          "type": "array",
+          "description": "Company-wide buttons. Empty until an Admin saves an https link. A tile with no valid link is left out.",
+          "items": {
+            "$ref": "#/$defs/CompanyTile"
+          }
+        },
+        "findStoreUrl": {
+          "type": "string",
+          "format": "uri",
+          "description": "Omitted when not set."
+        },
+        "defaultStoreImageUrl": {
+          "type": "string",
+          "format": "uri",
+          "description": "Omitted when not set."
+        },
+        "linkGridMax": {
+          "enum": [
+            3,
+            6,
+            9,
+            12
+          ],
+          "description": "How many link spots show before a More button (3 per row). If this is missing or not 3, 6, 9 or 12, use 9. With more links than this, the last spot becomes More, which opens the rest in place, with Less at the end."
+        },
+        "customerService": {
+          "$ref": "#/$defs/CustomerService"
+        },
+        "stores": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Store"
+          }
+        }
+      }
+    },
+    "Error": {
+      "type": "object",
+      "required": [
+        "error"
+      ],
+      "properties": {
+        "error": {
+          "type": "object",
+          "required": [
+            "code",
+            "message",
+            "requestId"
+          ],
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "requestId": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "StoreBlock": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "label",
+        "url",
+        "icon",
+        "featured",
+        "order",
+        "startDate",
+        "endDate",
+        "status",
+        "scope",
+        "source"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "type": {
+          "enum": [
+            "link",
+            "review",
+            "shop"
+          ],
+          "description": "link = a normal button. review = the store's Google review button (same link as reviewUrl). shop = the shop button; url is null and you build the shop link from magentoStoreId as today. New types may be added; ignore ones you do not know."
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Plain text button name."
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uri",
+          "description": "https only, port 443 or none, no username or password, public host. Null only for type shop."
+        },
+        "icon": {
+          "enum": [
+            "standard",
+            "star",
+            "bag",
+            "phone",
+            "calendar",
+            "crown",
+            "card",
+            "camera",
+            "returns",
+            "gift",
+            "tag",
+            "link"
+          ],
+          "description": "Icon name. Draw your own icon for each name; unknown names use your standard icon."
+        },
+        "featured": {
+          "type": "boolean",
+          "description": "Featured links are listed first. No other effect."
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Position on the page, 1 = first."
+        },
+        "startDate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "First day shown, in the store's time zone. Null = no start limit."
+        },
+        "endDate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Last day shown, in the store's time zone. The link ends at the end of this day. Null = no end."
+        },
+        "status": {
+          "enum": [
+            "scheduled",
+            "active",
+            "ended"
+          ],
+          "description": "Worked out from the dates and the store's time zone when the feed was built. Show only active."
+        },
+        "scope": {
+          "enum": [
+            "company",
+            "store"
+          ],
+          "description": "company = a company link (possibly changed for this store); store = review, shop or a store-only link."
+        },
+        "source": {
+          "const": "directory"
+        }
+      }
+    },
+    "CustomerService": {
+      "type": "object",
+      "required": [
+        "phone",
+        "email"
+      ],
+      "description": "Company Customer Service. Show it as one full-width row below the link grid, never inside the grid. Tapping it opens Call / Email / Cancel; when phone is empty, show Email only.",
+      "properties": {
+        "phone": {
+          "type": "string",
+          "maxLength": 26,
+          "description": "Display phone number, or empty string when there is no phone."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Always set. Defaults to the company support address."
+        }
+      }
+    }
+  }
+}

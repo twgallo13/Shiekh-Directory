@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "invalid_token",
+    "message": "A valid Bearer token is required.",
+    "requestId": "EXAMPLE-REQUEST-ID"
+  }
+}

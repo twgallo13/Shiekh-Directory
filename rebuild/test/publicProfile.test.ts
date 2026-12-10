@@ -186,10 +186,10 @@ describe('public store profile', () => {
     assert.equal(body.contractVersion, 'public-profile.v1');
     assert.equal(typeof body.generatedAt, 'string');
     const envelopeKeys = Object.keys(body).filter((key) => key !== 'findStoreUrl' && key !== 'defaultStoreImageUrl' && key !== 'brand');
-    assert.deepEqual(envelopeKeys.sort(), ['companyTiles', 'contractVersion', 'generatedAt', 'stores']);
+    assert.deepEqual(envelopeKeys.sort(), ['companyTiles', 'contractVersion', 'customerService', 'generatedAt', 'linkGridMax', 'stores']);
     assert.equal(body.stores.length, 1);
     const store = body.stores[0];
-    const storeKeys = Object.keys(store).filter((key) => key !== 'photoUrl');
+    const storeKeys = Object.keys(store).filter((key) => key !== 'photoUrl' && key !== 'blocks');
     assert.deepEqual(storeKeys.sort(), [...LIVE_KEYS].sort());
     assert.equal(store.status, 'Temporarily Closed');
     assert.equal(store.pageEnabled, true);

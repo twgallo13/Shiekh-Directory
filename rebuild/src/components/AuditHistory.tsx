@@ -88,12 +88,52 @@ function formatFieldName(field: string): string {
     tiles: 'Company tiles',
     findStoreUrl: 'Find-a-store page URL',
     defaultStoreImageUrl: 'Default store image URL',
+    links: 'Store links',
+    order: 'Button order',
+    companyOverrides: 'Company links on this store',
+    reviewFeatured: 'Review link featured',
+    linkGridMax: 'Visible link spots',
+    customerService: 'Customer Service',
   };
   return fieldLabels[field] || field.replace(/([A-Z])/g, ' $1').trim();
 }
 
+/** Store page changes are saved as JSON text; show them in plain words. */
+export function formatStorePageJson(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed.startsWith('[') && !trimmed.startsWith('{')) return null;
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (Array.isArray(parsed)) {
+      if (parsed.length === 0) return '(none)';
+      return parsed.map((item) => {
+        if (typeof item === 'string') return item.replace(/^company:/, '').replace(/^store:/, 'store link ');
+        if (item && typeof item === 'object' && 'label' in item) return String((item as { label: unknown }).label);
+        return 'item';
+      }).join(', ');
+    }
+    if (parsed && typeof parsed === 'object') {
+      const obj = parsed as Record<string, unknown>;
+      if ('email' in obj && 'phone' in obj) return `Phone ${obj.phone || '(none)'} · Email ${obj.email}`;
+      const parts = Object.entries(obj).map(([key, change]) => {
+        const c = (change ?? {}) as Record<string, unknown>;
+        const what = [c.hidden ? 'hidden' : '', c.moved ? 'moved' : '', c.label ? `named "${c.label}"` : '', c.url ? 'own link' : '', c.icon ? `icon ${c.icon}` : ''].filter(Boolean).join(', ');
+        return `${key}: ${what || 'company default'}`;
+      });
+      return parts.length ? parts.join('; ') : '(no store changes)';
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function formatValue(value: unknown): string {
   if (value === null || value === undefined) return '(empty)';
+  if (typeof value === 'string') {
+    const friendly = formatStorePageJson(value);
+    if (friendly !== null) return friendly;
+  }
   if (typeof value === 'object') {
     if ('street' in (value as Record<string, unknown>)) {
       const addr = value as { street: string; city: string; state: string; zip: string };

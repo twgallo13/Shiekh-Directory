@@ -22,6 +22,24 @@ import {
   validateWebsiteUrl,
 } from '../../src/lib/storePageValidation';
 import { HttpError, isAlreadyExists } from '../storePage/httpError';
+import {
+  linkLimitError,
+  loadCompanyTiles,
+  readLayout,
+  companyDefaults,
+  LAYOUT_FIELDS,
+  registerStoreLinkRoutes,
+  registerStorePageSettingsRoutes,
+  storeButtonCount,
+  type LastChange,
+} from '../storePage/linkRoutes';
+import {
+  DEFAULT_REVIEW_LABEL,
+  DEFAULT_SHOP_LABEL,
+  MAX_LINKS_PER_STORE,
+  resolveCustomerService,
+  resolveLinkGridMax,
+} from '../../src/lib/storePageLinks';
 
 const MAGENTO_COLLECTION = 'storePageMagentoIds';
 
@@ -54,11 +72,19 @@ function mapTxError(error: unknown): HttpError | null {
   return new HttpError(409, 'version_conflict', 'This store landing page was updated. Reload and try again.');
 }
 
-async function loadTiles(db: Firestore): Promise<StorePageTileDefaults> {
+async function loadSettings(db: Firestore): Promise<{
+  tiles: StorePageTileDefaults;
+  linkGridMax: ReturnType<typeof resolveLinkGridMax>;
+  customerService: ReturnType<typeof resolveCustomerService>;
+}> {
   const snap = await db.collection('settings').doc('storePageDefaults').get();
-  if (!snap.exists) return EMPTY_STORE_PAGE_TILES;
-  const parsed = validateStorePageTiles(snap.data()?.tiles);
-  return parsed.ok ? parsed.tiles : EMPTY_STORE_PAGE_TILES;
+  const data = snap.data();
+  const parsed = snap.exists ? validateStorePageTiles(data?.tiles) : null;
+  return {
+    tiles: parsed?.ok ? parsed.tiles : EMPTY_STORE_PAGE_TILES,
+    linkGridMax: resolveLinkGridMax(data?.linkGridMax),
+    customerService: resolveCustomerService(data?.customerService),
+  };
 }
 
 function cardTiles(reviewUrl: string | null, shopVisible: boolean, tiles: StorePageTileDefaults) {
@@ -75,8 +101,8 @@ function cardTiles(reviewUrl: string | null, shopVisible: boolean, tiles: StoreP
     };
   });
   return [
-    { key: 'review', label: 'Google review', locked: false, visible: !!reviewUrl, note: null, order: 1 },
-    { key: 'shop', label: 'Shop this store', locked: false, visible: shopVisible, note: null, order: 2 },
+    { key: 'review', label: DEFAULT_REVIEW_LABEL, locked: false, visible: !!reviewUrl, note: null, order: 1 },
+    { key: 'shop', label: DEFAULT_SHOP_LABEL, locked: false, visible: shopVisible, note: null, order: 2 },
     ...company,
   ];
 }
@@ -108,6 +134,7 @@ function auditEntry(
 
 export function createStorePagesRouter(db: Firestore): Router {
   const router = Router();
+  registerStoreLinkRoutes(router, db);
 
   router.get('/:locationId', requireStoreAccess('locationId'), async (req: Request, res: Response) => {
     try {
@@ -140,7 +167,10 @@ export function createStorePagesRouter(db: Firestore): Router {
         .get();
       const pending = lockedPending ?? pendingSnap?.docs.find((doc) => doc.data().category === 'store-link') ?? null;
       const pendingData = pending?.data();
-      const tiles = await loadTiles(db);
+      const settings = await loadSettings(db);
+      const tiles = settings.tiles;
+      const layout = readLayout(page as unknown as Record<string, unknown> | null);
+      const lastChange = (page as unknown as Record<string, unknown> | null)?.lastChange as LastChange | null | undefined;
 
       return res.json({
         data: {
@@ -163,6 +193,19 @@ export function createStorePagesRouter(db: Firestore): Router {
             ...(privileged ? { submittedByEmail: pendingData?.submittedByEmail ?? null } : {}),
           } : null,
           tiles: cardTiles(page?.reviewUrl ?? null, !!magentoStoreId, tiles),
+          links: layout.links,
+          order: layout.order,
+          companyOverrides: layout.companyOverrides,
+          reviewFeatured: layout.reviewFeatured,
+          company: companyDefaults(tiles),
+          linkGridMax: settings.linkGridMax,
+          customerService: settings.customerService,
+          maxLinks: MAX_LINKS_PER_STORE,
+          timeZone: location.timeZone || 'America/Los_Angeles',
+          undoFields: privileged && !!lastChange && lastChange.newVersion === (page?.version ?? 0)
+            ? (lastChange.fields ?? []).filter((f) => LAYOUT_FIELDS.includes(f))
+            : [],
+          canUndoLinks: privileged && !!lastChange && lastChange.fields?.some((f) => LAYOUT_FIELDS.includes(f)) && lastChange.newVersion === (page?.version ?? 0),
           defaultImage: {
             source: 'dynamic-qr',
             label: 'Company default image · Set by Shiekh',
@@ -352,6 +395,12 @@ async function writeStorePage(db: Firestore, input: WriteInput): Promise<StorePa
     const nextVersion = currentVersion + 1;
     const reviewUrl = input.reviewHref !== undefined ? input.reviewHref : (current?.reviewUrl ?? null);
     const websiteUrl = input.websiteHref !== undefined ? input.websiteHref : (current?.websiteUrl ?? null);
+    if (reviewUrl !== (current?.reviewUrl ?? null) || nextMagento !== oldMagento) {
+      const tiles = await loadCompanyTiles(db, tx);
+      const before = storeButtonCount(current as unknown as Record<string, unknown> | null, tiles);
+      const after = storeButtonCount({ ...(current ?? {}), reviewUrl, magentoStoreId: nextMagento }, tiles);
+      if (after > MAX_LINKS_PER_STORE && after > before) throw linkLimitError();
+    }
     const next: StorePageDoc = {
       reviewUrl,
       websiteUrl,
@@ -397,40 +446,77 @@ async function writeStorePage(db: Firestore, input: WriteInput): Promise<StorePa
   });
 }
 
-export function registerStorePageDefaultRoutes(router: Router, db: Firestore): void {
-  router.get('/store-page-defaults', async (_req: Request, res: Response) => {
-    try {
-      const snap = await db.collection('settings').doc('storePageDefaults').get();
-      const data = snap.data();
-      const parsed = data ? validateStorePageTiles(data.tiles) : null;
-      const tiles = parsed?.ok ? parsed.tiles : EMPTY_STORE_PAGE_TILES;
-      const findStore = validateFindStoreUrl(data?.findStoreUrl);
-      const defaultImageUrl = validateDefaultStoreImageUrl(data?.defaultStoreImageUrl);
-      const logoAssetId = data?.brand?.logoAssetId;
-      const logoUrl = typeof logoAssetId === 'string' && logoAssetId
-        ? `https://directory.shiekh.store/store-assets/${logoAssetId}`
-        : null;
-      const defaultStoreImageAssetId = data?.defaultStoreImageAssetId;
-      const defaultStoreImageAssetUrl = typeof defaultStoreImageAssetId === 'string' && defaultStoreImageAssetId
-        ? `https://directory.shiekh.store/store-assets/${defaultStoreImageAssetId}`
-        : null;
+/** Everything the Admin All stores screen reads from the company defaults (Admin route). */
+async function readDefaultsPayload(db: Firestore) {
+  const snap = await db.collection('settings').doc('storePageDefaults').get();
+  const data = snap.data();
+  const parsed = data ? validateStorePageTiles(data.tiles) : null;
+  const tiles = parsed?.ok ? parsed.tiles : EMPTY_STORE_PAGE_TILES;
+  const findStore = validateFindStoreUrl(data?.findStoreUrl);
+  const defaultImageUrl = validateDefaultStoreImageUrl(data?.defaultStoreImageUrl);
+  return {
+    version: snap.exists ? Number(data?.version ?? 0) : 0,
+    updatedAt: data?.updatedAt ?? null,
+    updatedBy: data?.updatedBy ?? null,
+    tiles,
+    findStoreUrl: findStore.ok ? findStore.href : null,
+    defaultStoreImageUrl: defaultImageUrl.ok ? defaultImageUrl.href : null,
+    linkGridMax: resolveLinkGridMax(data?.linkGridMax),
+    customerService: resolveCustomerService(data?.customerService),
+    undoFields: data?.lastChange && Number(data.lastChange.newVersion) === Number(data?.version ?? 0) && Array.isArray(data.lastChange.fields)
+      ? data.lastChange.fields.filter((f: string) => f === 'linkGridMax' || f === 'customerService')
+      : [],
+    canUndoSettings: !!data?.lastChange
+      && Number(data.lastChange.newVersion) === Number(data?.version ?? 0)
+      && Array.isArray(data.lastChange.fields)
+      && data.lastChange.fields.some((f: string) => f === 'linkGridMax' || f === 'customerService'),
+    defaultImage: {
+      source: 'dynamic-qr',
+      label: 'Company default image · Set by Shiekh',
+    },
+  };
+}
 
+/**
+ * Read-only copy of the All stores defaults for Admins and Stewards (Theo, Dec 9, 1:17 PM PT).
+ * It is its own route, outside the Admin-only /api/app/admin router, so no other admin route opens to Stewards.
+ * Only GET exists here. It leaves out who saved last (updatedBy) and the undo fields, which a view-only screen does not show.
+ */
+export function createStorePageDefaultsViewRouter(db: Firestore): Router {
+  const router = Router();
+  router.get('/', async (_req: Request, res: Response) => {
+    try {
+      const authUser = res.locals.authUser as AuthUser | undefined;
+      if (!authUser) return errorBody(res, 401, 'unauthorized', 'Not authenticated');
+      if (authUser.role !== 'Admin' && authUser.role !== 'Steward') {
+        return errorBody(res, 403, 'forbidden', 'Only an Admin or Steward can view these settings');
+      }
+      const full = await readDefaultsPayload(db);
       return res.json({
         data: {
-          version: snap.exists ? Number(data?.version ?? 0) : 0,
-          updatedAt: data?.updatedAt ?? null,
-          updatedBy: data?.updatedBy ?? null,
-          tiles,
-          findStoreUrl: findStore.ok ? findStore.href : null,
-          defaultStoreImageUrl: defaultImageUrl.ok ? defaultImageUrl.href : null,
-          defaultImage: {
-            source: 'dynamic-qr',
-            label: 'Company default image · Set by Shiekh',
-          },
-          logoUrl,
-          defaultStoreImageAssetUrl,
+          version: full.version,
+          updatedAt: full.updatedAt,
+          tiles: full.tiles,
+          findStoreUrl: full.findStoreUrl,
+          defaultStoreImageUrl: full.defaultStoreImageUrl,
+          linkGridMax: full.linkGridMax,
+          customerService: full.customerService,
+          defaultImage: full.defaultImage,
         },
       });
+    } catch (error) {
+      console.error('View store page defaults error:', error);
+      return errorBody(res, 500, 'get_error', 'Failed to load store landing page defaults');
+    }
+  });
+  return router;
+}
+
+export function registerStorePageDefaultRoutes(router: Router, db: Firestore): void {
+  registerStorePageSettingsRoutes(router, db);
+  router.get('/store-page-defaults', async (_req: Request, res: Response) => {
+    try {
+      return res.json({ data: await readDefaultsPayload(db) });
     } catch (error) {
       console.error('Get store page defaults error:', error);
       return errorBody(res, 500, 'get_error', 'Failed to load store landing page defaults');
@@ -457,6 +543,18 @@ export function registerStorePageDefaultRoutes(router: Router, db: Firestore): v
         const currentVersion = snap.exists ? Number(snap.data()?.version ?? 0) : 0;
         if (currentVersion !== expectedVersion) {
           throw new HttpError(409, 'version_conflict', 'Store landing page defaults were updated. Reload and try again.');
+        }
+        // 12-button cap, read inside the transaction: turning on a company link must not push any store past 12.
+        const oldParsed = snap.exists ? validateStorePageTiles(snap.data()?.tiles) : null;
+        const oldTiles = oldParsed?.ok ? oldParsed.tiles : EMPTY_STORE_PAGE_TILES;
+        const pages = await tx.get(db.collection('storePages'));
+        const over = pages.docs.filter((doc) => {
+          const data = doc.data();
+          const after = storeButtonCount(data, parsed.tiles);
+          return after > MAX_LINKS_PER_STORE && after > storeButtonCount(data, oldTiles);
+        }).length;
+        if (over > 0) {
+          throw new HttpError(409, 'link_limit', `Turning this on would put ${over} ${over === 1 ? 'store' : 'stores'} over ${MAX_LINKS_PER_STORE} buttons. Those stores must remove or hide a button first.`);
         }
         const current = snap.data();
         const previousFind = typeof current?.findStoreUrl === 'string' ? current.findStoreUrl : null;

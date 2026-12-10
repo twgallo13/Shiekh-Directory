@@ -185,11 +185,12 @@ describe('public store profile', () => {
     assert.equal(response.status, 200);
     assert.equal(body.contractVersion, 'public-profile.v1');
     assert.equal(typeof body.generatedAt, 'string');
-    const envelopeKeys = Object.keys(body).filter((key) => key !== 'findStoreUrl' && key !== 'defaultStoreImageUrl');
+    const envelopeKeys = Object.keys(body).filter((key) => key !== 'findStoreUrl' && key !== 'defaultStoreImageUrl' && key !== 'brand');
     assert.deepEqual(envelopeKeys.sort(), ['companyTiles', 'contractVersion', 'customerService', 'generatedAt', 'linkGridMax', 'stores']);
     assert.equal(body.stores.length, 1);
     const store = body.stores[0];
-    assert.deepEqual(Object.keys(store).sort(), [...LIVE_KEYS].sort());
+    const storeKeys = Object.keys(store).filter((key) => key !== 'photoUrl' && key !== 'blocks');
+    assert.deepEqual(storeKeys.sort(), [...LIVE_KEYS].sort());
     assert.equal(store.status, 'Temporarily Closed');
     assert.equal(store.pageEnabled, true);
     assert.equal(store.name, 'Pilot Store');
@@ -795,7 +796,8 @@ describe('public store profile', () => {
             assert.equal(serialized.includes(leak), false, `${path} ${leak}`);
           }
         } else {
-          assert.deepEqual(Object.keys(result.store).sort(), [...LIVE_KEYS].sort(), path);
+          const liveStoreKeys = Object.keys(result.store).filter((key) => key !== 'photoUrl');
+          assert.deepEqual(liveStoreKeys.sort(), [...LIVE_KEYS].sort(), path);
           assert.equal(result.store.pageEnabled, true);
           assert.equal(result.store.websiteUrl, 'https://www.shiekh.com/stores/d1');
           assert.equal(result.store.status, 'Active');

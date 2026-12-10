@@ -40,6 +40,7 @@ import {
   resolveCustomerService,
   resolveLinkGridMax,
 } from '../../src/lib/storePageLinks';
+import { getActiveLogoUrl, getActiveDefaultStoreImageUrl } from './storePageAssets';
 
 const MAGENTO_COLLECTION = 'storePageMagentoIds';
 
@@ -52,6 +53,8 @@ interface StorePageDoc {
   createdAt?: string;
   updatedAt: string;
   updatedBy: string;
+  photoAssetId?: string | null;
+  photoUrl?: string | null;
 }
 
 function errorBody(res: Response, status: number, code: string, message: string) {
@@ -201,13 +204,16 @@ export function createStorePagesRouter(db: Firestore): Router {
           maxLinks: MAX_LINKS_PER_STORE,
           timeZone: location.timeZone || 'America/Los_Angeles',
           undoFields: privileged && !!lastChange && lastChange.newVersion === (page?.version ?? 0)
-            ? (lastChange.fields ?? []).filter((f) => LAYOUT_FIELDS.includes(f))
+            ? (lastChange.fields ?? []).filter((f) => LAYOUT_FIELDS.includes(f) || f === 'photoAssetId')
             : [],
           canUndoLinks: privileged && !!lastChange && lastChange.fields?.some((f) => LAYOUT_FIELDS.includes(f)) && lastChange.newVersion === (page?.version ?? 0),
+          canUndoImage: privileged && !!lastChange && lastChange.fields?.includes('photoAssetId') && lastChange.newVersion === (page?.version ?? 0)
+            && (!lastChange.at || (new Date().getTime() - new Date(lastChange.at).getTime()) < 7 * 24 * 60 * 60 * 1000),
           defaultImage: {
             source: 'dynamic-qr',
             label: 'Company default image · Set by Shiekh',
           },
+          photoUrl: page?.photoUrl ?? null,
         },
       });
     } catch (error) {
@@ -451,6 +457,21 @@ async function readDefaultsPayload(db: Firestore) {
   const tiles = parsed?.ok ? parsed.tiles : EMPTY_STORE_PAGE_TILES;
   const findStore = validateFindStoreUrl(data?.findStoreUrl);
   const defaultImageUrl = validateDefaultStoreImageUrl(data?.defaultStoreImageUrl);
+
+  const [logoUrl, defaultStoreImageAssetUrl] = await Promise.all([
+    getActiveLogoUrl(db),
+    getActiveDefaultStoreImageUrl(db),
+  ]);
+
+  const IMAGE_FIELDS = ['brand.logoAssetId', 'defaultStoreImageAssetId', 'photoAssetId'];
+  const UNDO_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+  const isWithinUndoWindow = !data?.lastChange?.at || (new Date().getTime() - new Date(data.lastChange.at).getTime()) < UNDO_WINDOW_MS;
+  const canUndoImage = !!data?.lastChange
+    && Number(data.lastChange.newVersion) === Number(data?.version ?? 0)
+    && Array.isArray(data.lastChange.fields)
+    && data.lastChange.fields.some((f: string) => IMAGE_FIELDS.includes(f))
+    && isWithinUndoWindow;
+
   return {
     version: snap.exists ? Number(data?.version ?? 0) : 0,
     updatedAt: data?.updatedAt ?? null,
@@ -458,15 +479,18 @@ async function readDefaultsPayload(db: Firestore) {
     tiles,
     findStoreUrl: findStore.ok ? findStore.href : null,
     defaultStoreImageUrl: defaultImageUrl.ok ? defaultImageUrl.href : null,
+    logoUrl,
+    defaultStoreImageAssetUrl,
     linkGridMax: resolveLinkGridMax(data?.linkGridMax),
     customerService: resolveCustomerService(data?.customerService),
     undoFields: data?.lastChange && Number(data.lastChange.newVersion) === Number(data?.version ?? 0) && Array.isArray(data.lastChange.fields)
-      ? data.lastChange.fields.filter((f: string) => f === 'linkGridMax' || f === 'customerService')
+      ? data.lastChange.fields.filter((f: string) => f === 'linkGridMax' || f === 'customerService' || IMAGE_FIELDS.includes(f))
       : [],
     canUndoSettings: !!data?.lastChange
       && Number(data.lastChange.newVersion) === Number(data?.version ?? 0)
       && Array.isArray(data.lastChange.fields)
       && data.lastChange.fields.some((f: string) => f === 'linkGridMax' || f === 'customerService'),
+    canUndoImage,
     defaultImage: {
       source: 'dynamic-qr',
       label: 'Company default image · Set by Shiekh',
@@ -489,7 +513,6 @@ export function createStorePageDefaultsViewRouter(db: Firestore): Router {
         return errorBody(res, 403, 'forbidden', 'Only an Admin or Steward can view these settings');
       }
       const full = await readDefaultsPayload(db);
-      // Allow-list: only what the read-only All stores screen shows.
       return res.json({
         data: {
           version: full.version,

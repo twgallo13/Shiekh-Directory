@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ExternalLink, Pencil } from 'lucide-react';
 import type { AuthUser } from '../types';
-import { apiGet, apiPatch, apiPost } from '../lib/api';
+import { apiGet, apiPatch, apiPost, apiDelete } from '../lib/api';
 import { Dialog, FormField } from './Dialog';
 import { storePageUrl } from '../constants/storePage';
 import { validateReviewUrl, validateWebsiteUrl, parseMagentoStoreId } from '../lib/storePageValidation';
+import { ImageUpload } from './ImageUpload';
 import { StoreLinksEditor } from './StoreLinksEditor';
 import type { CompanyLinkDefault, CompanyOverrides, CustomerService, StoreLink } from '../lib/storePageLinks';
 
@@ -47,8 +48,10 @@ interface StorePageData {
   maxLinks?: number;
   timeZone?: string;
   canUndoLinks?: boolean;
+  canUndoImage?: boolean;
   undoFields?: string[];
   defaultImage: { source: string; label: string };
+  photoUrl?: string | null;
 }
 
 const EMPTY_LINKS: StoreLink[] = [];
@@ -140,6 +143,65 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
       await load();
     } catch {
       setActionError('Couldn\'t save the store landing page.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  function arrayBufferToBase64(buffer: ArrayBuffer): string {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const chunkSize = 8192;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      const chunk = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+      binary += String.fromCharCode.apply(null, Array.from(chunk));
+    }
+    return btoa(binary);
+  }
+
+  const uploadPhoto = async (file: File) => {
+    if (!page) return;
+    const buffer = await file.arrayBuffer();
+    const base64 = arrayBufferToBase64(buffer);
+    const response = await apiPost(`/api/app/store-page-assets/stores/${locationId}/photo`, {
+      imageData: base64,
+      expectedVersion: page.version,
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error?.message || 'Failed to upload photo');
+    }
+    await load();
+  };
+
+  const removePhoto = async () => {
+    if (!page) return;
+    const response = await apiDelete(`/api/app/store-page-assets/stores/${locationId}/photo`, {
+      expectedVersion: page.version,
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error?.message || 'Failed to remove photo');
+    }
+    await load();
+  };
+
+  const undoImage = async () => {
+    if (!page) return;
+    setSaving(true);
+    setActionError(null);
+    try {
+      const response = await apiPost(`/api/app/store-page-assets/stores/${locationId}/undo-last-image`, {
+        expectedVersion: page.version,
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        setActionError(payload.error?.message || 'Failed to undo image change');
+        return;
+      }
+      await load();
+    } catch {
+      setActionError('Failed to undo image change');
     } finally {
       setSaving(false);
     }
@@ -482,6 +544,29 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
             <p className="font-medium text-gray-900">Company default image</p>
             <p>{page.defaultImage?.label || 'Company default image · Set by Shiekh'}</p>
           </div>
+
+          {privileged && (
+            <ImageUpload
+              label="Store photo"
+              currentUrl={page.photoUrl || null}
+              onUpload={uploadPhoto}
+              onUseDefault={removePhoto}
+              maxSizeMb={5}
+              disabled={saving}
+              showUseDefault={!!page.photoUrl}
+              defaultLabel="Use company default"
+            />
+          )}
+          {privileged && page.canUndoImage && (
+            <button
+              type="button"
+              onClick={() => void undoImage()}
+              disabled={saving}
+              className="py-2 px-4 border border-gray-300 rounded-lg font-medium text-gray-700 hover:bg-gray-50 min-h-[44px] disabled:bg-gray-100 disabled:text-gray-400"
+            >
+              Undo last photo change
+            </button>
+          )}
           {saveBarHeight > 0 && (
             <div aria-hidden="true" className="sm:hidden" style={{ height: saveBarHeight }} data-testid="save-bar-spacer" />
           )}

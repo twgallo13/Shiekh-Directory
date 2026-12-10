@@ -37,7 +37,7 @@
         ]
       },
       {
-        "source": "{/,/index.html,/sw.js,/manifest.json,/!(*.*|api|assets),/!(api|assets)/**}",
+        "source": "{/,/index.html,/sw.js,/manifest.json,/!(*.*|api|assets|store-assets),/!(api|assets|store-assets)/**}",
         "headers": [
           { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
         ]
@@ -47,11 +47,43 @@
         "headers": [
           { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
         ]
+      },
+      {
+        "source": "/store-assets/**",
+        "headers": [
+          { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" },
+          { "key": "X-Content-Type-Options", "value": "nosniff" }
+        ]
       }
     ],
+    "redirects": [],
     "rewrites": [
       {
         "source": "/api/**",
+        "function": "api"
+      },
+      {
+        "regex": "/store-assets/.*%2[FfEe].*",
+        "function": "api"
+      },
+      {
+        "regex": "/store-assets/.*%5[Cc].*",
+        "function": "api"
+      },
+      {
+        "regex": "/store-assets/.*;.*",
+        "function": "api"
+      },
+      {
+        "regex": "/store-assets/.*%3[Bb].*",
+        "function": "api"
+      },
+      {
+        "regex": "/store-assets/\\.\\.[^/].*",
+        "function": "api"
+      },
+      {
+        "source": "/store-assets/**",
         "function": "api"
       },
       {
@@ -59,6 +91,9 @@
         "destination": "/index.html"
       }
     ]
+  },
+  "storage": {
+    "rules": "storage.rules"
   },
   "functions": {
     "source": ".",

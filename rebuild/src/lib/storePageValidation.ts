@@ -149,8 +149,30 @@ export function readFindStoreUrl(raw: unknown): UrlFieldUpdate {
   );
 }
 
+const UPLOADED_ASSET_PATH = /^\/store-assets\/[a-f0-9]{32}$/;
+
 export function readDefaultStoreImageUrl(raw: unknown): UrlFieldUpdate {
   return readAllowlistedUrl(raw, DEFAULT_IMAGE_HOSTS, 'Use an https link on qr.shiekh.store.');
+}
+
+export function readSavedDefaultStoreImageUrl(raw: unknown): UrlFieldUpdate {
+  if (raw === undefined) return { action: 'keep' };
+  if (raw === null || raw === '') return { action: 'clear' };
+  if (typeof raw !== 'string') return { action: 'invalid', message: 'Enter a link.' };
+  const inspected = inspectHttps(raw, 2048);
+  if (!inspected.ok) return { action: 'invalid', message: inspected.message };
+
+  const hostname = inspected.url.hostname.toLowerCase();
+
+  if (hostname === 'directory.shiekh.store' && UPLOADED_ASSET_PATH.test(inspected.url.pathname)) {
+    return { action: 'set', href: inspected.url.href };
+  }
+
+  if (hostAllowed(hostname, DEFAULT_IMAGE_HOSTS)) {
+    return { action: 'set', href: inspected.url.href };
+  }
+
+  return { action: 'invalid', message: 'Use an https link on qr.shiekh.store.' };
 }
 
 function urlResult(update: UrlFieldUpdate): UrlResult {
@@ -165,6 +187,10 @@ export function validateFindStoreUrl(raw: unknown): UrlResult {
 
 export function validateDefaultStoreImageUrl(raw: unknown): UrlResult {
   return urlResult(readDefaultStoreImageUrl(raw));
+}
+
+export function validateSavedDefaultStoreImageUrl(raw: unknown): UrlResult {
+  return urlResult(readSavedDefaultStoreImageUrl(raw));
 }
 
 /** Empty becomes null. Otherwise a Google review link on an allowed host and path. */

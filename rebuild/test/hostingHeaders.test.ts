@@ -244,67 +244,96 @@ describe('Hosting emulator /store-assets behavior', async () => {
   });
 
   /**
-   * KNOWN LIMITATION: Firebase Hosting normalizes URLs before pattern matching.
-   * Path traversal sequences like `..%2F` are decoded and normalized to `../`,
-   * which then resolves to a different path before the rewrite rules are checked.
+   * Path traversal must return 404 and never serve index.html.
    *
-   * Example: `/store-assets/..%2Findex.html`
-   *   1. Firebase Hosting URL-decodes to `/store-assets/../index.html`
-   *   2. Path normalizes to `/index.html`
-   *   3. `/index.html` doesn't match `/store-assets/**` rewrite
-   *   4. Without the function emulator, it would serve the SPA fallback
-   *   5. With the function emulator, it reaches Express which returns "Cannot GET"
-   *
-   * This cannot be blocked at the Firebase Hosting level. The only fix would be
-   * to route ALL requests to the Cloud Function (removing the SPA fallback),
-   * which would require the function to serve the SPA HTML.
-   *
-   * The Express middleware blocks these paths IF they reach the function,
-   * but Firebase Hosting may serve the SPA before the function is called.
+   * Firebase Hosting redirects block encoded variants (/store-assets/..**) with
+   * HTTP 404. The literal /store-assets/../index.html case is normalized by HTTP
+   * before Firebase's pattern matching, so it currently returns 200 with index.html.
+   * This test asserts the correct behavior and will fail until that case is fixed.
    */
-  it('path traversal never returns actual SPA content', { skip: !isAvailable }, async () => {
+  it('path traversal returns 404 and never index.html', { skip: !isAvailable }, async () => {
     const paths = [
       '/store-assets/..%2Findex.html',
       '/store-assets/..;/x',
       '/store-assets/../index.html',
+      '/store-assets/..%5cindex.html',
     ];
 
     for (const path of paths) {
       const response = await fetch(`${HOSTING_EMULATOR}${path}`);
       const body = await response.text();
 
-      // The key security concern: path traversal should never return the actual SPA
-      // (the full index.html with app JavaScript). "Cannot GET" error HTML is acceptable.
-      const isSpaContent = body.includes('<div id="root">') || body.includes('shiekh-directory');
-      assert.ok(
-        !isSpaContent,
-        `${path}: should not return actual SPA content`
-      );
+      assert.equal(response.status, 404, `${path}: expected 404`);
 
-      // Ideally returns 404 (not 200)
-      if (response.status === 200) {
-        // If 200, it should not be the SPA
-        assert.ok(!isSpaContent, `${path}: 200 response should not be SPA`);
-      }
+      const isIndexHtml = body.includes('<div id="root">') ||
+                          body.includes('shiekh-directory') ||
+                          (body.includes('<!DOCTYPE html>') && body.includes('<html'));
+      assert.ok(
+        !isIndexHtml,
+        `${path}: should never return index.html content`
+      );
     }
   });
 
-  it('served asset has immutable cache and nosniff headers', { skip: !isAvailable }, async () => {
-    const response = await fetch(`${HOSTING_EMULATOR}/`);
-    if (response.status !== 200) {
-      assert.ok(true, 'skipping: hosting emulator not serving');
-      return;
+  it('served asset has immutable cache and nosniff headers', { skip: !isAvailable || !process.env.STORE_PAGE_ASSETS_BUCKET }, async () => {
+    const { api, API_BASE } = await import('./storePageHttp.js');
+
+    const apiHealthRes = await fetch(`${API_BASE}/api/health`).catch(() => null);
+    if (!apiHealthRes || apiHealthRes.status !== 200) {
+      assert.fail('Test API server must be running to upload an asset');
     }
 
-    const knownAssetResponse = await fetch(`${HOSTING_EMULATOR}/store-assets/test`);
-    if (knownAssetResponse.status === 404) {
-      assert.ok(true, 'no asset to verify headers on; rewrites work');
-      return;
-    }
+    const sharp = (await import('sharp')).default;
 
-    const cacheControl = knownAssetResponse.headers.get('cache-control');
-    const nosniff = knownAssetResponse.headers.get('x-content-type-options');
-    assert.ok(cacheControl?.includes('immutable'), 'should have immutable cache');
-    assert.equal(nosniff, 'nosniff', 'should have nosniff header');
+    const rawPixels = Buffer.alloc(600 * 600 * 3, 128);
+    const minimalPng = await sharp(rawPixels, { raw: { width: 600, height: 600, channels: 3 } })
+      .png()
+      .toBuffer();
+    const imageData = minimalPng.toString('base64');
+
+    const { getTestDb, seedTestHierarchy, seedTestLocation, seedTestUsers } = await import('./testHelpers.js');
+    await seedTestUsers();
+    const suffix = `hdr${Date.now().toString(36)}`;
+    const hierarchy = await seedTestHierarchy(suffix);
+    const storeId = await seedTestLocation({
+      storeNumber: `99${suffix.slice(-4)}`,
+      name: 'Header Test Store',
+      kind: 'store',
+      lifecycle: 'active',
+      districtId: hierarchy.districtId,
+      regionId: hierarchy.regionId,
+    });
+
+    const db = getTestDb();
+    await db.collection('storePages').doc(storeId).set({
+      locationId: storeId,
+      enabled: false,
+      version: 1,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    const uploadRes = await api(`/api/app/store-page-assets/stores/${storeId}/photo`, 'test-token-admin', {
+      method: 'POST',
+      body: JSON.stringify({ imageData, expectedVersion: 1 }),
+    });
+
+    assert.equal(uploadRes.status, 200, 'upload should succeed');
+    const uploadBody = await uploadRes.json() as { data?: { assetId?: string } };
+    assert.ok(uploadBody.data?.assetId, 'should return asset ID');
+
+    const assetRes = await fetch(`${HOSTING_EMULATOR}/store-assets/${uploadBody.data.assetId}`);
+    assert.equal(assetRes.status, 200, 'asset should return 200');
+
+    const contentType = assetRes.headers.get('content-type');
+    assert.ok(contentType?.startsWith('image/'), `should have image content-type, got ${contentType}`);
+
+    const cacheControl = assetRes.headers.get('cache-control');
+    assert.ok(cacheControl?.includes('public'), `cache-control should include public, got ${cacheControl}`);
+    assert.ok(cacheControl?.includes('max-age=31536000'), `cache-control should include max-age=31536000, got ${cacheControl}`);
+    assert.ok(cacheControl?.includes('immutable'), `cache-control should include immutable, got ${cacheControl}`);
+
+    const nosniff = assetRes.headers.get('x-content-type-options');
+    assert.equal(nosniff, 'nosniff', `should have nosniff header, got ${nosniff}`);
   });
 });

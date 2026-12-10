@@ -40,8 +40,12 @@ export interface ApiClientDocument {
 const DEFAULT_RATE_LIMIT = 60; // requests per minute
 const RATE_LIMIT_WINDOW_MS = 60_000; // 1 minute
 
-// Firestore-based rate limiting helper
-async function checkRateLimit(
+const RATE_LIMIT_RETRY_HINT_SECONDS = 5;
+
+// Firestore-based rate limiting helper.
+// Fails closed: if the counter cannot be read or written, this throws and the
+// caller refuses the request (503 with Retry-After). Never "allow if unsure".
+export async function checkRateLimit(
   db: Firestore,
   clientId: string,
   rateLimit: number
@@ -81,21 +85,55 @@ async function checkRateLimit(
       remaining,
     };
   } catch (error) {
-    // On Firestore error, allow the request but don't count it
+    // Fail closed: surface the error so the request is refused, not waved through.
     console.error('Rate limit check error:', error);
-    return { allowed: true, count: 0, windowStart, remaining: rateLimit };
+    throw new RateLimitUnavailableError();
+  }
+}
+
+export class RateLimitUnavailableError extends Error {
+  constructor() {
+    super('The rate limit counter is unavailable.');
+    this.name = 'RateLimitUnavailableError';
   }
 }
 
 const TEST_TOKEN_SECRET = 'test-cursor-signing-key-for-rebuild';
 const LAST_USED_THROTTLE_MS = 15 * 60_000;
 
-function getTokenPepper(): string {
-  return process.env.API_TOKEN_PEPPER || process.env.VITE_API_TOKEN_PEPPER || 'default-dev-pepper-not-for-production';
+const DEV_ONLY_PEPPER = 'default-dev-pepper-not-for-production';
+
+export function isEmulatorEnvironment(env: NodeJS.ProcessEnv = process.env): boolean {
+  // K_SERVICE is set by the Cloud Run / Cloud Functions runtime. That is never the
+  // local emulator, so a stray emulator variable there cannot turn on the dev pepper
+  // or the test-token bypass.
+  if (env.K_SERVICE) return false;
+  return !!(
+    env.FUNCTIONS_EMULATOR ||
+    env.FIREBASE_AUTH_EMULATOR_HOST ||
+    env.FIRESTORE_EMULATOR_HOST
+  );
+}
+
+/**
+ * Fails closed. Outside the local emulator (which also covers automated tests),
+ * API_TOKEN_PEPPER must be set. VITE_API_TOKEN_PEPPER is never read: VITE_ values
+ * are for browser code and can end up in public files.
+ */
+export function resolveTokenPepper(env: NodeJS.ProcessEnv = process.env): string {
+  const pepper = env.API_TOKEN_PEPPER;
+  if (typeof pepper === 'string' && pepper.length > 0) return pepper;
+  if (isEmulatorEnvironment(env)) return DEV_ONLY_PEPPER;
+  if (env.VITE_API_TOKEN_PEPPER) {
+    throw new Error(
+      'API_TOKEN_PEPPER is not set. VITE_API_TOKEN_PEPPER is ignored on purpose: set API_TOKEN_PEPPER on the server.',
+    );
+  }
+  throw new Error('API_TOKEN_PEPPER is not set. The API cannot start without it outside the emulator.');
 }
 
 export function hashToken(token: string): string {
-  const pepper = getTokenPepper();
+  const pepper = resolveTokenPepper();
   return createHash('sha256').update(`${pepper}:${token}`).digest('hex');
 }
 
@@ -107,15 +145,9 @@ export function generateCursorSigningKey(): string {
   return randomBytes(32).toString('base64url');
 }
 
-function isEmulatorEnvironment(): boolean {
-  return !!(
-    process.env.FUNCTIONS_EMULATOR ||
-    process.env.FIREBASE_AUTH_EMULATOR_HOST ||
-    process.env.FIRESTORE_EMULATOR_HOST
-  );
-}
-
 export function createLegacyApiAuthMiddleware(db: Firestore): Router {
+  // Startup check: a missing pepper outside the emulator stops the server here.
+  resolveTokenPepper();
   const router = Router();
 
   router.use(async (req: Request, res: Response, next: NextFunction) => {
@@ -192,7 +224,15 @@ export function createLegacyApiAuthMiddleware(db: Firestore): Router {
       const rateLimit = client.rateLimit ?? DEFAULT_RATE_LIMIT;
       if (rateLimit > 0) {
         const now = Date.now();
-        const rateLimitResult = await checkRateLimit(db, client.id, rateLimit);
+        let rateLimitResult: Awaited<ReturnType<typeof checkRateLimit>>;
+        try {
+          rateLimitResult = await checkRateLimit(db, client.id, rateLimit);
+        } catch {
+          // Fail closed: refuse, with a retry hint. Callers keep their last good copy.
+          res.setHeader('Retry-After', RATE_LIMIT_RETRY_HINT_SECONDS.toString());
+          return sendLegacyError(res, 503, 'rate_limit_unavailable',
+            `The service could not check the rate limit. Try again in ${RATE_LIMIT_RETRY_HINT_SECONDS} seconds.`);
+        }
         
         // Check if over limit
         if (!rateLimitResult.allowed) {

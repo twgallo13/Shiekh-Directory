@@ -320,6 +320,8 @@ describe('Image undo buttons', () => {
   it('company defaults undo calls correct API with expectedVersion and reloads', async () => {
     const getIdToken = vi.fn().mockResolvedValue('test-token');
     let loadCount = 0;
+    const undoRequests: Array<{ url: string; body: unknown }> = [];
+
     const makeDefaults = (version: number, canUndo: boolean) => ({
       version,
       updatedAt: null,
@@ -339,7 +341,7 @@ describe('Image undo buttons', () => {
     const fetchMock = vi.fn().mockImplementation(async (url: string, options?: RequestInit) => {
       if (url.includes('/api/app/store-page-assets/company/undo-last-image')) {
         const body = JSON.parse(options?.body as string || '{}');
-        expect(body.expectedVersion).toBe(2);
+        undoRequests.push({ url, body });
         return { ok: true, json: () => Promise.resolve({ data: { version: 1 } }) };
       }
       loadCount++;
@@ -357,14 +359,18 @@ describe('Image undo buttons', () => {
     fireEvent.click(undoButton);
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringContaining('/api/app/store-page-assets/company/undo-last-image'),
-        expect.objectContaining({ method: 'POST' })
-      );
+      expect(undoRequests.length).toBe(1);
     });
+
+    expect(undoRequests[0].url).toContain('/api/app/store-page-assets/company/undo-last-image');
+    expect(undoRequests[0].body).toEqual({ expectedVersion: 2 });
 
     await waitFor(() => {
       expect(loadCount).toBeGreaterThanOrEqual(2);
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText('Undo last image change')).toBeNull();
     });
   });
 
@@ -450,15 +456,27 @@ describe('Store card undo photo tests', () => {
     role: 'Admin' as const,
   };
 
-  it('store card undo calls correct API with expectedVersion', async () => {
+  it('store card undo calls correct API with expectedVersion and reloads', async () => {
+    const undoRequests: Array<{ url: string; body: unknown }> = [];
+    let storePageLoadCount = 0;
+
+    const makeStorePage = (version: number, canUndo: boolean) => ({
+      ...MOCK_STORE_PAGE,
+      version,
+      canUndoImage: canUndo,
+      lastChange: canUndo ? MOCK_STORE_PAGE.lastChange : null,
+    });
+
     const fetchMock = vi.fn().mockImplementation(async (url: string, options?: RequestInit) => {
       if (url.includes('/undo-last-image')) {
         const body = JSON.parse(options?.body as string || '{}');
-        expect(body.expectedVersion).toBe(3);
+        undoRequests.push({ url, body });
         return { ok: true, json: () => Promise.resolve({ data: { version: 2 } }) };
       }
       if (url.includes('/api/app/store-pages/loc-123')) {
-        return { ok: true, json: () => Promise.resolve({ data: MOCK_STORE_PAGE }) };
+        storePageLoadCount++;
+        const isAfterUndo = storePageLoadCount > 1;
+        return { ok: true, json: () => Promise.resolve({ data: makeStorePage(isAfterUndo ? 2 : 3, !isAfterUndo) }) };
       }
       if (url.includes('/api/app/admin/store-page-defaults')) {
         return { ok: true, json: () => Promise.resolve({ data: { tiles: MOCK_TILES, linkGridMax: 9 } }) };
@@ -485,10 +503,18 @@ describe('Store card undo photo tests', () => {
     fireEvent.click(undoButton);
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringContaining('/api/app/store-page-assets/stores/loc-123/undo-last-image'),
-        expect.objectContaining({ method: 'POST' })
-      );
+      expect(undoRequests.length).toBe(1);
+    });
+
+    expect(undoRequests[0].url).toContain('/api/app/store-page-assets/stores/loc-123/undo-last-image');
+    expect(undoRequests[0].body).toEqual({ expectedVersion: 3 });
+
+    await waitFor(() => {
+      expect(storePageLoadCount).toBeGreaterThanOrEqual(2);
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText('Undo last photo change')).toBeNull();
     });
   });
 

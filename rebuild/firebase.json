@@ -56,6 +56,23 @@
         ]
       }
     ],
+    "redirects": [
+      {
+        "source": "/store-assets/..**",
+        "destination": "/404.html",
+        "type": 404
+      },
+      {
+        "regex": "/store-assets/.*[;].*",
+        "destination": "/404.html",
+        "type": 404
+      },
+      {
+        "regex": "/store-assets/.*%3[Bb].*",
+        "destination": "/404.html",
+        "type": 404
+      }
+    ],
     "rewrites": [
       {
         "source": "/api/**",

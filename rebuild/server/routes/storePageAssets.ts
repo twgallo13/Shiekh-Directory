@@ -393,6 +393,7 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
           }
 
           const oldAssetId = data.defaultStoreImageAssetId ?? null;
+          const oldLegacyUrl = typeof data.defaultStoreImageUrl === 'string' ? data.defaultStoreImageUrl : null;
           const nextVersion = currentVersion + 1;
 
           const assetDoc: AssetDoc = {
@@ -418,7 +419,7 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
 
           const lastChange = {
             fields: ['defaultStoreImageAssetId'],
-            oldValues: { defaultStoreImageAssetId: oldAssetId },
+            oldValues: { defaultStoreImageAssetId: oldAssetId, defaultStoreImageUrl: oldLegacyUrl },
             newVersion: nextVersion,
             by: authUser.uid,
             at: now,
@@ -926,10 +927,18 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
             "Someone else saved first. Reload to see their changes. Copy anything you typed before reloading.");
         }
 
-        const lastChange = data.lastChange as { fields?: string[]; oldValues?: Record<string, unknown>; newVersion?: number } | undefined;
+        const lastChange = data.lastChange as { fields?: string[]; oldValues?: Record<string, unknown>; newVersion?: number; at?: string } | undefined;
         const IMAGE_FIELDS = ['brand.logoAssetId', 'defaultStoreImageAssetId'];
         if (!lastChange || lastChange.newVersion !== currentVersion || !lastChange.fields?.some(f => IMAGE_FIELDS.includes(f))) {
           throw new HttpError(409, 'nothing_to_undo', 'There is no recent image change to undo.');
+        }
+
+        if (lastChange.at) {
+          const changedAt = new Date(lastChange.at);
+          const windowEnd = new Date(changedAt.getTime() + UNDO_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+          if (new Date() > windowEnd) {
+            throw new HttpError(400, 'undo_expired', 'The undo window has expired (7 days)');
+          }
         }
 
         const now = new Date().toISOString();
@@ -971,6 +980,7 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
 
         if (lastChange.fields?.includes('defaultStoreImageAssetId')) {
           const oldAssetId = lastChange.oldValues?.defaultStoreImageAssetId as string | null;
+          const oldLegacyUrl = lastChange.oldValues?.defaultStoreImageUrl as string | null | undefined;
           const currentAssetId = data.defaultStoreImageAssetId ?? null;
 
           if (currentAssetId && currentAssetId !== oldAssetId) {
@@ -989,9 +999,11 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
             });
           }
 
-          const publicUrl = oldAssetId ? `https://directory.shiekh.store/store-assets/${oldAssetId}` : null;
+          const restoredUrl = oldAssetId
+            ? `https://directory.shiekh.store/store-assets/${oldAssetId}`
+            : (oldLegacyUrl ?? null);
           updates.defaultStoreImageAssetId = oldAssetId;
-          updates.defaultStoreImageUrl = publicUrl;
+          updates.defaultStoreImageUrl = restoredUrl;
           restoredFields.push('defaultStoreImageAssetId');
           auditChanges.push({ field: 'defaultStoreImageAssetId', oldValue: currentAssetId, newValue: oldAssetId });
         }
@@ -1044,9 +1056,17 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
             "Someone else saved first. Reload to see their changes. Copy anything you typed before reloading.");
         }
 
-        const lastChange = pageData.lastChange as { fields?: string[]; oldValues?: Record<string, unknown>; newVersion?: number } | undefined;
+        const lastChange = pageData.lastChange as { fields?: string[]; oldValues?: Record<string, unknown>; newVersion?: number; at?: string } | undefined;
         if (!lastChange || lastChange.newVersion !== currentVersion || !lastChange.fields?.includes('photoAssetId')) {
           throw new HttpError(409, 'nothing_to_undo', 'There is no recent image change to undo.');
+        }
+
+        if (lastChange.at) {
+          const changedAt = new Date(lastChange.at);
+          const windowEnd = new Date(changedAt.getTime() + UNDO_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+          if (new Date() > windowEnd) {
+            throw new HttpError(400, 'undo_expired', 'The undo window has expired (7 days)');
+          }
         }
 
         const now = new Date().toISOString();

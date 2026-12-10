@@ -189,6 +189,10 @@ export function validateDefaultStoreImageUrl(raw: unknown): UrlResult {
   return urlResult(readDefaultStoreImageUrl(raw));
 }
 
+export function validateSavedDefaultStoreImageUrl(raw: unknown): UrlResult {
+  return urlResult(readSavedDefaultStoreImageUrl(raw));
+}
+
 /** Empty becomes null. Otherwise a Google review link on an allowed host and path. */
 export function validateReviewUrl(raw: unknown): UrlResult {
   if (raw === null || raw === undefined) return { ok: true, href: null };

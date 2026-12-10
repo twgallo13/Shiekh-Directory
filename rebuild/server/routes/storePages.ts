@@ -15,9 +15,9 @@ import {
   readDefaultStoreImageUrl,
   readFindStoreUrl,
   savedCompanyTileUrl,
-  validateDefaultStoreImageUrl,
   validateFindStoreUrl,
   validateReviewUrl,
+  validateSavedDefaultStoreImageUrl,
   validateStorePageTiles,
   validateWebsiteUrl,
 } from '../../src/lib/storePageValidation';
@@ -207,7 +207,8 @@ export function createStorePagesRouter(db: Firestore): Router {
             ? (lastChange.fields ?? []).filter((f) => LAYOUT_FIELDS.includes(f) || f === 'photoAssetId')
             : [],
           canUndoLinks: privileged && !!lastChange && lastChange.fields?.some((f) => LAYOUT_FIELDS.includes(f)) && lastChange.newVersion === (page?.version ?? 0),
-          canUndoImage: privileged && !!lastChange && lastChange.fields?.includes('photoAssetId') && lastChange.newVersion === (page?.version ?? 0),
+          canUndoImage: privileged && !!lastChange && lastChange.fields?.includes('photoAssetId') && lastChange.newVersion === (page?.version ?? 0)
+            && (!lastChange.at || (new Date().getTime() - new Date(lastChange.at).getTime()) < 7 * 24 * 60 * 60 * 1000),
           defaultImage: {
             source: 'dynamic-qr',
             label: 'Company default image · Set by Shiekh',
@@ -455,7 +456,7 @@ async function readDefaultsPayload(db: Firestore) {
   const parsed = data ? validateStorePageTiles(data.tiles) : null;
   const tiles = parsed?.ok ? parsed.tiles : EMPTY_STORE_PAGE_TILES;
   const findStore = validateFindStoreUrl(data?.findStoreUrl);
-  const defaultImageUrl = validateDefaultStoreImageUrl(data?.defaultStoreImageUrl);
+  const defaultImageUrl = validateSavedDefaultStoreImageUrl(data?.defaultStoreImageUrl);
 
   const [logoUrl, defaultStoreImageAssetUrl] = await Promise.all([
     getActiveLogoUrl(db),
@@ -463,10 +464,13 @@ async function readDefaultsPayload(db: Firestore) {
   ]);
 
   const IMAGE_FIELDS = ['brand.logoAssetId', 'defaultStoreImageAssetId', 'photoAssetId'];
+  const UNDO_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+  const isWithinUndoWindow = !data?.lastChange?.at || (new Date().getTime() - new Date(data.lastChange.at).getTime()) < UNDO_WINDOW_MS;
   const canUndoImage = !!data?.lastChange
     && Number(data.lastChange.newVersion) === Number(data?.version ?? 0)
     && Array.isArray(data.lastChange.fields)
-    && data.lastChange.fields.some((f: string) => IMAGE_FIELDS.includes(f));
+    && data.lastChange.fields.some((f: string) => IMAGE_FIELDS.includes(f))
+    && isWithinUndoWindow;
 
   return {
     version: snap.exists ? Number(data?.version ?? 0) : 0,

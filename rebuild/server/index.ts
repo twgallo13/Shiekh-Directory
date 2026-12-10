@@ -90,6 +90,14 @@ app.use('/api/v2', createLegacyApiAuthMiddleware(db), createLegacyV2Router(db));
 app.use('/api/v3', createLegacyApiAuthMiddleware(db), createLegacyV3Router(db));
 app.use('/api/public-profile/v1', createLegacyApiAuthMiddleware(db), createPublicProfileRouter(db));
 
+app.use('/store-assets', (req: Request, res: Response, next: () => void) => {
+  const rawPath = req.originalUrl || req.url;
+  if (rawPath.includes('..') || rawPath.includes('%2e') || rawPath.includes('%2E') || rawPath.includes(';')) {
+    return res.status(404).json({ error: { code: 'not_found', message: 'Asset not found' } });
+  }
+  next();
+});
+
 app.get('/store-assets/:assetId', async (req: Request, res: Response) => {
   try {
     await serveStoreAsset(db, req.params.assetId, res);

@@ -393,7 +393,6 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
           }
 
           const oldAssetId = data.defaultStoreImageAssetId ?? null;
-          const oldLegacyUrl = typeof data.defaultStoreImageUrl === 'string' ? data.defaultStoreImageUrl : null;
           const nextVersion = currentVersion + 1;
 
           const assetDoc: AssetDoc = {
@@ -419,7 +418,7 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
 
           const lastChange = {
             fields: ['defaultStoreImageAssetId'],
-            oldValues: { defaultStoreImageAssetId: oldAssetId, defaultStoreImageUrl: oldLegacyUrl },
+            oldValues: { defaultStoreImageAssetId: oldAssetId },
             newVersion: nextVersion,
             by: authUser.uid,
             at: now,
@@ -427,7 +426,6 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
           tx.set(defaultsRef, {
             ...data,
             defaultStoreImageAssetId: assetId,
-            defaultStoreImageUrl: publicUrl,
             lastChange,
             version: nextVersion,
             updatedAt: now,
@@ -980,7 +978,6 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
 
         if (lastChange.fields?.includes('defaultStoreImageAssetId')) {
           const oldAssetId = lastChange.oldValues?.defaultStoreImageAssetId as string | null;
-          const oldLegacyUrl = lastChange.oldValues?.defaultStoreImageUrl as string | null | undefined;
           const currentAssetId = data.defaultStoreImageAssetId ?? null;
 
           if (currentAssetId && currentAssetId !== oldAssetId) {
@@ -999,11 +996,7 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
             });
           }
 
-          const restoredUrl = oldAssetId
-            ? `https://directory.shiekh.store/store-assets/${oldAssetId}`
-            : (oldLegacyUrl ?? null);
           updates.defaultStoreImageAssetId = oldAssetId;
-          updates.defaultStoreImageUrl = restoredUrl;
           restoredFields.push('defaultStoreImageAssetId');
           auditChanges.push({ field: 'defaultStoreImageAssetId', oldValue: currentAssetId, newValue: oldAssetId });
         }

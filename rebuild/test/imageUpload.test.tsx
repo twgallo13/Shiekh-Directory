@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ImageUpload } from '../src/components/ImageUpload';
 
@@ -214,6 +214,12 @@ const MOCK_TILES = {
 };
 
 describe('Image undo buttons', () => {
+  beforeEach(async () => {
+    vi.resetModules();
+    const { setAuthGetter } = await import('../src/lib/api');
+    setAuthGetter(async () => ({ isStoreSession: false, token: 'test-token' }));
+  });
+
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
@@ -309,5 +315,223 @@ describe('Image undo buttons', () => {
     expect(undoButton).toBeTruthy();
     expect(undoButton.closest('button')).toBeTruthy();
     expect(undoButton.closest('button')!.disabled).toBe(false);
+  });
+
+  it('company defaults undo calls correct API with expectedVersion and reloads', async () => {
+    const getIdToken = vi.fn().mockResolvedValue('test-token');
+    let loadCount = 0;
+    const makeDefaults = (version: number, canUndo: boolean) => ({
+      version,
+      updatedAt: null,
+      tiles: MOCK_TILES,
+      findStoreUrl: null,
+      defaultStoreImageUrl: null,
+      linkGridMax: 9,
+      customerService: { phone: '', email: 'support@shiekh.com' },
+      canUndoSettings: false,
+      canUndoImage: canUndo,
+      undoFields: canUndo ? ['brand.logoAssetId'] : [],
+      defaultImage: { source: 'dynamic-qr', label: 'Company default' },
+      logoUrl: canUndo ? 'https://example.com/logo.png' : null,
+      defaultStoreImageAssetUrl: null,
+    });
+
+    const fetchMock = vi.fn().mockImplementation(async (url: string, options?: RequestInit) => {
+      if (url.includes('/api/app/store-page-assets/company/undo-last-image')) {
+        const body = JSON.parse(options?.body as string || '{}');
+        expect(body.expectedVersion).toBe(2);
+        return { ok: true, json: () => Promise.resolve({ data: { version: 1 } }) };
+      }
+      loadCount++;
+      return {
+        ok: true,
+        json: () => Promise.resolve({ data: makeDefaults(loadCount === 1 ? 2 : 1, loadCount === 1) }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { StorePageDefaultsTab } = await import('../src/components/StorePageDefaultsTab');
+    render(<StorePageDefaultsTab getIdToken={getIdToken} />);
+
+    const undoButton = await screen.findByText('Undo last image change');
+    fireEvent.click(undoButton);
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/app/store-page-assets/company/undo-last-image'),
+        expect.objectContaining({ method: 'POST' })
+      );
+    });
+
+    await waitFor(() => {
+      expect(loadCount).toBeGreaterThanOrEqual(2);
+    });
+  });
+
+  it('company defaults undo shows error on 409 conflict', async () => {
+    const getIdToken = vi.fn().mockResolvedValue('test-token');
+    const defaults = {
+      version: 2,
+      updatedAt: null,
+      tiles: MOCK_TILES,
+      findStoreUrl: null,
+      defaultStoreImageUrl: null,
+      linkGridMax: 9,
+      customerService: { phone: '', email: 'support@shiekh.com' },
+      canUndoSettings: false,
+      canUndoImage: true,
+      undoFields: ['brand.logoAssetId'],
+      defaultImage: { source: 'dynamic-qr', label: 'Company default' },
+      logoUrl: 'https://example.com/logo.png',
+      defaultStoreImageAssetUrl: null,
+    };
+
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes('/api/app/store-page-assets/company/undo-last-image')) {
+        return {
+          ok: false,
+          status: 409,
+          json: () => Promise.resolve({
+            error: { code: 'version_conflict', message: 'Someone else saved first. Reload and try again.' }
+          }),
+        };
+      }
+      return { ok: true, json: () => Promise.resolve({ data: defaults }) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { StorePageDefaultsTab } = await import('../src/components/StorePageDefaultsTab');
+    render(<StorePageDefaultsTab getIdToken={getIdToken} />);
+
+    const undoButton = await screen.findByText('Undo last image change');
+    fireEvent.click(undoButton);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Someone else saved first/)).toBeTruthy();
+    });
+  });
+});
+
+describe('Store card undo photo tests', () => {
+  beforeEach(async () => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    
+    const { setAuthGetter } = await import('../src/lib/api');
+    setAuthGetter(async () => ({ isStoreSession: false, token: 'test-token' }));
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  const MOCK_STORE_PAGE = {
+    reviewUrl: null,
+    websiteUrl: null,
+    magentoStoreId: null,
+    pageEnabled: true,
+    version: 3,
+    photoUrl: 'https://directory.shiekh.store/store-assets/abc123',
+    photoAssetId: 'abc123',
+    links: [],
+    hoursSource: 'disabled',
+    lastChange: {
+      fields: ['photoAssetId'],
+      newVersion: 3,
+      at: new Date().toISOString(),
+    },
+    canUndoImage: true,
+  };
+
+  const MOCK_AUTH_USER = {
+    uid: 'test-user',
+    email: 'test@example.com',
+    displayName: 'Test User',
+    role: 'Admin' as const,
+  };
+
+  it('store card undo calls correct API with expectedVersion', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string, options?: RequestInit) => {
+      if (url.includes('/undo-last-image')) {
+        const body = JSON.parse(options?.body as string || '{}');
+        expect(body.expectedVersion).toBe(3);
+        return { ok: true, json: () => Promise.resolve({ data: { version: 2 } }) };
+      }
+      if (url.includes('/api/app/store-pages/loc-123')) {
+        return { ok: true, json: () => Promise.resolve({ data: MOCK_STORE_PAGE }) };
+      }
+      if (url.includes('/api/app/admin/store-page-defaults')) {
+        return { ok: true, json: () => Promise.resolve({ data: { tiles: MOCK_TILES, linkGridMax: 9 } }) };
+      }
+      return { ok: true, json: () => Promise.resolve({ data: {} }) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { StorePageCard } = await import('../src/components/StorePageCard');
+    render(
+      <StorePageCard
+        locationId="loc-123"
+        storeNumber="S001"
+        lifecycle="active"
+        authUser={MOCK_AUTH_USER}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Undo last photo change')).toBeTruthy();
+    });
+
+    const undoButton = screen.getByText('Undo last photo change');
+    fireEvent.click(undoButton);
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/app/store-page-assets/stores/loc-123/undo-last-image'),
+        expect.objectContaining({ method: 'POST' })
+      );
+    });
+  });
+
+  it('store card undo shows error on 409 conflict', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes('/undo-last-image')) {
+        return {
+          ok: false,
+          status: 409,
+          json: () => Promise.resolve({
+            error: { code: 'version_conflict', message: 'Someone else saved first.' }
+          }),
+        };
+      }
+      if (url.includes('/api/app/store-pages/loc-123')) {
+        return { ok: true, json: () => Promise.resolve({ data: MOCK_STORE_PAGE }) };
+      }
+      if (url.includes('/api/app/admin/store-page-defaults')) {
+        return { ok: true, json: () => Promise.resolve({ data: { tiles: MOCK_TILES, linkGridMax: 9 } }) };
+      }
+      return { ok: true, json: () => Promise.resolve({ data: {} }) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { StorePageCard } = await import('../src/components/StorePageCard');
+    render(
+      <StorePageCard
+        locationId="loc-123"
+        storeNumber="S001"
+        lifecycle="active"
+        authUser={MOCK_AUTH_USER}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Undo last photo change')).toBeTruthy();
+    });
+
+    const undoButton = screen.getByText('Undo last photo change');
+    fireEvent.click(undoButton);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Someone else saved first/)).toBeTruthy();
+    });
   });
 });

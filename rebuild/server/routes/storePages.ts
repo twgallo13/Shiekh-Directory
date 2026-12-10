@@ -15,9 +15,9 @@ import {
   readDefaultStoreImageUrl,
   readFindStoreUrl,
   savedCompanyTileUrl,
+  validateDefaultStoreImageUrl,
   validateFindStoreUrl,
   validateReviewUrl,
-  validateSavedDefaultStoreImageUrl,
   validateStorePageTiles,
   validateWebsiteUrl,
 } from '../../src/lib/storePageValidation';
@@ -456,7 +456,7 @@ async function readDefaultsPayload(db: Firestore) {
   const parsed = data ? validateStorePageTiles(data.tiles) : null;
   const tiles = parsed?.ok ? parsed.tiles : EMPTY_STORE_PAGE_TILES;
   const findStore = validateFindStoreUrl(data?.findStoreUrl);
-  const defaultImageUrl = validateSavedDefaultStoreImageUrl(data?.defaultStoreImageUrl);
+  const defaultImageUrl = validateDefaultStoreImageUrl(data?.defaultStoreImageUrl);
 
   const [logoUrl, defaultStoreImageAssetUrl] = await Promise.all([
     getActiveLogoUrl(db),

@@ -2,6 +2,12 @@
 
 Every contract change is listed here with its date and whether it is **additive** (old readers keep working) or **breaking** (needs a new path and label).
 
+## 2026-12-09: store links, link spots and Customer Service (additive)
+
+- Envelope: new `linkGridMax` (3, 6, 9 or 12; readers use 9 when missing or out of range) and `customerService { phone, email }`.
+- Page-on store: new `blocks[]` with every button in page order (types `review`, `shop`, `link`; scope `company` or `store`) and a `status` worked out in the store's time zone. Sent only when a store changed its buttons.
+- Old readers keep working: nothing was removed or renamed. Classification: **additive**.
+
 ## 2026-12-08: documentation of the current feed (no behavior change)
 
 - Added this folder: OpenAPI, JSON Schemas, examples, data dictionary, reader guide.

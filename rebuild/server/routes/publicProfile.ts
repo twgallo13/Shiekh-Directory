@@ -17,7 +17,20 @@ import {
   readFindStoreUrl,
   validateReviewUrl,
   validateWebsiteUrl,
+  validateStorePageTiles,
 } from '../../src/lib/storePageValidation';
+import {
+  buildButtons,
+  hasStoreLayout,
+  resolveCustomerService,
+  resolveLinkGridMax,
+  validateCompanyOverrides,
+  validateOrder,
+  validateStoreLinks,
+  type CompanyLinkDefault,
+} from '../../src/lib/storePageLinks';
+import { companyDefaults } from '../storePage/linkRoutes';
+import { EMPTY_STORE_PAGE_TILES } from '../../src/constants/storePage';
 
 const DAYS: DayOfWeek[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 
@@ -29,6 +42,53 @@ interface PageRecord {
   magentoStoreId?: string | null;
   pageEnabled?: boolean;
   updatedAt?: string;
+  links?: unknown;
+  order?: unknown;
+  companyOverrides?: unknown;
+  reviewFeatured?: unknown;
+}
+
+interface BlockInput {
+  reviewUrl: string | null;
+  shopVisible: boolean;
+  company: CompanyLinkDefault[];
+}
+
+/**
+ * The store's buttons for the feed, in page order. Named fields only.
+ * Sent only when the store changed its buttons; otherwise readers keep using companyTiles.
+ * Hidden company links are left out. Scheduled and ended store links are listed with their status.
+ */
+export function publicBlocks(page: PageRecord | null, input: BlockInput, timeZone: string, now: Date = new Date()): Record<string, unknown>[] {
+  if (!hasStoreLayout(page as Record<string, unknown> | null)) return [];
+  const linksParsed = validateStoreLinks(Array.isArray(page?.links) ? page?.links : []);
+  const order = validateOrder(page?.order);
+  const overrides = validateCompanyOverrides(page?.companyOverrides);
+  const buttons = buildButtons({
+    reviewUrl: input.reviewUrl,
+    shopVisible: input.shopVisible,
+    reviewFeatured: page?.reviewFeatured !== false,
+    company: input.company,
+    links: linksParsed.ok ? linksParsed.links : [],
+    order: order.ok ? order.order : [],
+    overrides: overrides.ok ? overrides.overrides : {},
+    timeZone,
+    now,
+  }).filter((b) => !b.hidden);
+  return buttons.map((b, index) => ({
+    id: b.kind === 'company' || b.kind === 'store' ? b.ref.split(':')[1] : b.ref,
+    type: b.kind === 'review' ? 'review' : b.kind === 'shop' ? 'shop' : 'link',
+    label: b.label,
+    url: b.url,
+    icon: b.icon,
+    featured: b.featured,
+    order: index + 1,
+    startDate: b.startDate,
+    endDate: b.endDate,
+    status: b.status,
+    scope: b.kind === 'company' ? 'company' : 'store',
+    source: 'directory',
+  }));
 }
 
 /**
@@ -40,6 +100,8 @@ export function buildPublicStore(
   page: PageRecord | null,
   exceptions: HoursException[],
   closure: Closure | null,
+  now: Date = new Date(),
+  company: CompanyLinkDefault[] = [],
 ): Record<string, unknown> {
   const storeNumber = cleanText(location.storeNumber, 20);
   const name = cleanText(location.name, 100);
@@ -90,6 +152,12 @@ export function buildPublicStore(
     websiteUrl: website.ok ? website.href : null,
     magentoStoreId: magento.ok ? magento.id : null,
   };
+  const blocks = publicBlocks(page, {
+    reviewUrl: review.ok ? review.href : null,
+    shopVisible: magento.ok && !!magento.id,
+    company,
+  }, String(body.timeZone), now);
+  if (blocks.length > 0) body.blocks = blocks;
   return body;
 }
 
@@ -181,16 +249,29 @@ function savedPublicUrl(raw: unknown, read: (value: unknown) => { action: string
   return parsed.action === 'set' && parsed.href ? parsed.href : null;
 }
 
-async function loadDefaults(db: Firestore): Promise<{ tiles: Record<string, unknown>[]; links: Record<string, string> }> {
+interface FeedDefaults {
+  tiles: Record<string, unknown>[];
+  links: Record<string, string>;
+  linkGridMax: number;
+  customerService: { phone: string; email: string };
+  company: CompanyLinkDefault[];
+}
+
+async function loadDefaults(db: Firestore): Promise<FeedDefaults> {
   const snap = await db.collection('settings').doc('storePageDefaults').get();
-  if (!snap.exists) return { tiles: [], links: {} };
   const data = snap.data();
+  const linkGridMax = resolveLinkGridMax(data?.linkGridMax);
+  const cs = resolveCustomerService(data?.customerService);
+  const customerService = { phone: cs.phone, email: cs.email };
+  const parsedTiles = validateStorePageTiles(data?.tiles);
+  const company = companyDefaults(parsedTiles.ok ? parsedTiles.tiles : EMPTY_STORE_PAGE_TILES);
+  if (!snap.exists) return { tiles: [], links: {}, linkGridMax, customerService, company };
   const links: Record<string, string> = {};
   const findStoreUrl = savedPublicUrl(data?.findStoreUrl, readFindStoreUrl);
   const defaultStoreImageUrl = savedPublicUrl(data?.defaultStoreImageUrl, readDefaultStoreImageUrl);
   if (findStoreUrl) links.findStoreUrl = findStoreUrl;
   if (defaultStoreImageUrl) links.defaultStoreImageUrl = defaultStoreImageUrl;
-  return { tiles: companyTiles(data?.tiles), links };
+  return { tiles: companyTiles(data?.tiles), links, linkGridMax, customerService, company };
 }
 
 function chooseLocation(docs: FirebaseFirestore.QueryDocumentSnapshot[]): FirebaseFirestore.QueryDocumentSnapshot | null {
@@ -222,7 +303,7 @@ async function loadExceptions(db: Firestore, locationId: string): Promise<HoursE
   return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as HoursException);
 }
 
-async function toPublic(db: Firestore, doc: FirebaseFirestore.QueryDocumentSnapshot): Promise<Record<string, unknown>> {
+async function toPublic(db: Firestore, doc: FirebaseFirestore.QueryDocumentSnapshot, company: CompanyLinkDefault[]): Promise<Record<string, unknown>> {
   const location = { id: doc.id, ...doc.data() } as Location;
   if (location.lifecycle === 'retired') {
     return buildPublicStore(location, null, [], null);
@@ -237,7 +318,7 @@ async function toPublic(db: Firestore, doc: FirebaseFirestore.QueryDocumentSnaps
     loadClosure(db, doc.id, location.timeZone || 'America/Los_Angeles'),
     loadExceptions(db, doc.id),
   ]);
-  return buildPublicStore(location, page, exceptions, closure);
+  return buildPublicStore(location, page, exceptions, closure, new Date(), company);
 }
 
 export function createPublicProfileRouter(db: Firestore): Router {
@@ -264,7 +345,7 @@ export function createPublicProfileRouter(db: Firestore): Router {
         .filter((doc): doc is FirebaseFirestore.QueryDocumentSnapshot => doc !== null)
         .sort((a, b) => String((a.data() as Location).storeNumber).localeCompare(String((b.data() as Location).storeNumber), undefined, { numeric: true }));
       const stores = [];
-      for (const doc of chosen) stores.push(await toPublic(db, doc));
+      for (const doc of chosen) stores.push(await toPublic(db, doc, defaults.company));
       const body: Record<string, unknown> = {
         contractVersion: 'public-profile.v1',
         generatedAt: new Date().toISOString(),
@@ -272,6 +353,8 @@ export function createPublicProfileRouter(db: Firestore): Router {
       };
       if (defaults.links.findStoreUrl) body.findStoreUrl = defaults.links.findStoreUrl;
       if (defaults.links.defaultStoreImageUrl) body.defaultStoreImageUrl = defaults.links.defaultStoreImageUrl;
+      body.linkGridMax = defaults.linkGridMax;
+      body.customerService = defaults.customerService;
       body.stores = stores;
       return res.json(body);
     } catch (error) {
@@ -297,7 +380,9 @@ export function createPublicProfileRouter(db: Firestore): Router {
       };
       if (defaults.links.findStoreUrl) body.findStoreUrl = defaults.links.findStoreUrl;
       if (defaults.links.defaultStoreImageUrl) body.defaultStoreImageUrl = defaults.links.defaultStoreImageUrl;
-      body.stores = [await toPublic(db, chosen)];
+      body.linkGridMax = defaults.linkGridMax;
+      body.customerService = defaults.customerService;
+      body.stores = [await toPublic(db, chosen, defaults.company)];
       return res.json(body);
     } catch (error) {
       console.error('Public profile store error:', error);

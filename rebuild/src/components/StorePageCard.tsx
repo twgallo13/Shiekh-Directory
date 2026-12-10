@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink, Lock, Pencil } from 'lucide-react';
+import { ExternalLink, Pencil } from 'lucide-react';
 import type { AuthUser } from '../types';
 import { apiGet, apiPatch, apiPost } from '../lib/api';
 import { Dialog, FormField } from './Dialog';
 import { storePageUrl } from '../constants/storePage';
 import { validateReviewUrl, validateWebsiteUrl, parseMagentoStoreId } from '../lib/storePageValidation';
+import { StoreLinksEditor } from './StoreLinksEditor';
+import type { CompanyLinkDefault, CompanyOverrides, CustomerService, StoreLink } from '../lib/storePageLinks';
 
 interface StorePageTile {
   key: string;
@@ -35,8 +37,24 @@ interface StorePageData {
   storeNumber: string;
   pendingRequest: PendingRequest | null;
   tiles: StorePageTile[];
+  links?: StoreLink[];
+  order?: string[];
+  companyOverrides?: CompanyOverrides;
+  reviewFeatured?: boolean;
+  company?: CompanyLinkDefault[];
+  linkGridMax?: number;
+  customerService?: CustomerService;
+  maxLinks?: number;
+  timeZone?: string;
+  canUndoLinks?: boolean;
+  undoFields?: string[];
   defaultImage: { source: string; label: string };
 }
+
+const EMPTY_LINKS: StoreLink[] = [];
+const EMPTY_ORDER: string[] = [];
+const EMPTY_OVERRIDES: CompanyOverrides = {};
+const EMPTY_COMPANY: CompanyLinkDefault[] = [];
 
 interface StorePageCardProps {
   locationId: string;
@@ -60,6 +78,7 @@ function formatUpdated(iso: string): string {
 export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: StorePageCardProps) {
   const [page, setPage] = useState<StorePageData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveBarHeight, setSaveBarHeight] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmEnabled, setConfirmEnabled] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
@@ -192,7 +211,18 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
         )}
       </div>
 
-      {loadError && <p className="text-sm text-red-600">{loadError}</p>}
+      {loadError && (
+        <div className="space-y-2" role="alert">
+          <p className="text-sm text-red-600">{loadError}</p>
+          <button type="button" onClick={() => { setLoadError(null); void load(); }} className="py-2 px-3 border border-gray-300 rounded-lg font-medium min-h-[44px]">Try again</button>
+        </div>
+      )}
+      {!page && !loadError && (
+        <div className="space-y-2" aria-busy="true" data-testid="store-page-loading">
+          <span className="sr-only" role="status">Loading…</span>
+          {[0, 1, 2].map((n) => <div key={n} className="h-11 rounded-lg bg-gray-100 animate-pulse" aria-hidden="true" />)}
+        </div>
+      )}
       {actionError && <p className="text-sm text-red-600 mb-3" role="alert">{actionError}</p>}
 
       {page && (
@@ -376,7 +406,7 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
             <p className="font-medium text-gray-900">Shop this store</p>
             {privileged ? (
               <>
-                <p className="text-gray-500">Magento store ID. Theo adds IDs Monday.</p>
+                <p className="text-gray-500">The store's ID in Magento (the online store). It turns on the Shop this store button.</p>
                 {!editingMagento ? (
                   <div className="flex items-center gap-2">
                     <p>{page.magentoStoreId || 'Not set'}</p>
@@ -406,7 +436,7 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
                       void savePatch({ magentoStoreId: magentoDraft });
                     }}
                   >
-                    <FormField id="magento-store-id" label="Magento store ID" error={magentoError || undefined} hint="Theo adds IDs Monday">
+                    <FormField id="magento-store-id" label="Magento store ID" error={magentoError || undefined} hint="Numbers only, from Magento. Leave empty if the store has none yet.">
                       <input
                         id="magento-store-id"
                         inputMode="numeric"
@@ -427,26 +457,34 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
             )}
           </div>
 
-          <ul className="space-y-2">
-            {page.tiles.map((tile) => (
-              <li key={tile.key} className="flex items-center justify-between gap-3 min-h-[44px]">
-                <span className="text-gray-900">{tile.label}</span>
-                {tile.locked ? (
-                  <span className="inline-flex items-center gap-1 text-gray-500">
-                    <Lock className="w-4 h-4" aria-hidden="true" />
-                    {tile.note === 'Not set' ? 'Not set' : 'Set by Shiekh'}
-                  </span>
-                ) : (
-                  <span className="text-gray-500">{tile.visible ? 'Shown' : 'Hidden'}</span>
-                )}
-              </li>
-            ))}
-          </ul>
+
+          <StoreLinksEditor
+            locationId={locationId}
+            version={page.version}
+            reviewUrl={page.reviewUrl}
+            shopVisible={page.shopTileVisible}
+            company={page.company ?? EMPTY_COMPANY}
+            links={page.links ?? EMPTY_LINKS}
+            order={page.order ?? EMPTY_ORDER}
+            companyOverrides={page.companyOverrides ?? EMPTY_OVERRIDES}
+            reviewFeatured={page.reviewFeatured !== false}
+            linkGridMax={page.linkGridMax ?? 9}
+            customerService={page.customerService ?? { phone: '', email: 'support@shiekh.com' }}
+            timeZone={page.timeZone ?? 'America/Los_Angeles'}
+            canEdit={privileged}
+            canUndo={page.canUndoLinks === true}
+            undoFields={page.undoFields}
+            onSaved={load}
+            onSaveBarHeight={setSaveBarHeight}
+          />
 
           <div className="rounded-lg border border-dashed border-gray-300 p-4 text-gray-600">
             <p className="font-medium text-gray-900">Company default image</p>
             <p>{page.defaultImage?.label || 'Company default image · Set by Shiekh'}</p>
           </div>
+          {saveBarHeight > 0 && (
+            <div aria-hidden="true" className="sm:hidden" style={{ height: saveBarHeight }} data-testid="save-bar-spacer" />
+          )}
         </div>
       )}
 

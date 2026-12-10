@@ -17,6 +17,11 @@
       "order": 5
     }
   ],
+  "linkGridMax": 9,
+  "customerService": {
+    "phone": "1-555-555-0100",
+    "email": "support@example.test"
+  },
   "stores": [
     {
       "storeNumber": "9001",

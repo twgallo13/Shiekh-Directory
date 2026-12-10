@@ -362,7 +362,8 @@ describe('Image undo buttons', () => {
       expect(undoRequests.length).toBe(1);
     });
 
-    expect(undoRequests[0].url).toContain('/api/app/store-page-assets/company/undo-last-image');
+    const companyUndoPath = '/api/app/store-page-assets/company/undo-last-image';
+    expect(undoRequests[0].url.endsWith(companyUndoPath)).toBe(true);
     expect(undoRequests[0].body).toEqual({ expectedVersion: 2 });
 
     await waitFor(() => {
@@ -506,7 +507,8 @@ describe('Store card undo photo tests', () => {
       expect(undoRequests.length).toBe(1);
     });
 
-    expect(undoRequests[0].url).toContain('/api/app/store-page-assets/stores/loc-123/undo-last-image');
+    const storeUndoPath = '/api/app/store-page-assets/stores/loc-123/undo-last-image';
+    expect(undoRequests[0].url.endsWith(storeUndoPath)).toBe(true);
     expect(undoRequests[0].body).toEqual({ expectedVersion: 3 });
 
     await waitFor(() => {

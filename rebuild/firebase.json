@@ -58,12 +58,17 @@
     ],
     "redirects": [
       {
-        "source": "/store-assets/..**",
+        "regex": "/store-assets/.*%2[Ff].*",
         "destination": "/404.html",
         "type": 404
       },
       {
-        "regex": "/store-assets/.*[;].*",
+        "regex": "/store-assets/.*%5[Cc].*",
+        "destination": "/404.html",
+        "type": 404
+      },
+      {
+        "regex": "/store-assets/.*;.*",
         "destination": "/404.html",
         "type": 404
       },

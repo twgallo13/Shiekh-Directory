@@ -41,7 +41,7 @@ Staff can import store, people, and assignment data from CSV files. The import:
 ## How to Try It (For Testing)
 
 ### Prerequisites
-1. Install [Node.js](https://nodejs.org/) version 18 or newer
+1. Install [Node.js](https://nodejs.org/) version 22
 2. Install the [Firebase CLI](https://firebase.google.com/docs/cli): `npm install -g firebase-tools`
 
 ### Quick Start
@@ -116,10 +116,56 @@ npm run dev:emulators    # Start Firebase Emulators only
 npm run seed -- --emulator       # Load sample data into emulators
 npm run seed:users -- --emulator # Create test user accounts for each role
 npm run test             # Run all tests
-npm run lint             # TypeScript type checking
+npm run lint             # Type check + eslint
 npm run build            # Production build (frontend + functions)
 npm run deploy           # Deploy to Firebase (shiekh-directory-v2)
 ```
+
+### Running the Tests
+
+**Prerequisites:**
+- Java 21 or newer is required for the Firebase emulators.
+
+**Terminal 1** — Start the emulators (from `rebuild/`):
+```bash
+npm run dev:emulators
+```
+This starts Firestore on `127.0.0.1:8080` and Auth on `127.0.0.1:9099`.
+
+**Terminal 2** — Start test API server on port 3001 (from `rebuild/`):
+```bash
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 \
+FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
+GCLOUD_PROJECT=shiekh-directory-v2 \
+STORE_AUTH_TOKEN_SECRET=local-dummy-secret-at-least-32-chars \
+STORE_SESSION_SECRET=local-session-secret-at-least-32-chars \
+PORT=3001 \
+npm run dev:server
+```
+
+**Terminal 3** — Start test API server on port 13951 (from `rebuild/`):
+```bash
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 \
+FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
+GCLOUD_PROJECT=shiekh-directory-v2 \
+STORE_AUTH_TOKEN_SECRET=local-dummy-secret-at-least-32-chars \
+STORE_SESSION_SECRET=local-session-secret-at-least-32-chars \
+PORT=13951 \
+npm run dev:server
+```
+
+> **Note:** Some tests call port 3001 and others call port 13951. Without port 13951 running, those tests fail with `ECONNREFUSED`. Never use real secrets—the dummy values above are for local testing only.
+
+**Run lint and tests** (from `rebuild/`):
+```bash
+npm run lint
+GCLOUD_PROJECT=shiekh-directory-v2 \
+STORE_AUTH_TOKEN_SECRET=local-dummy-secret-at-least-32-chars \
+STORE_SESSION_SECRET=local-session-secret-at-least-32-chars \
+npm test
+```
+
+> **Important:** The environment variables must match what the servers use. `GCLOUD_PROJECT` ensures tests seed users to the same project the servers read from (otherwise you get 403 errors). `STORE_AUTH_TOKEN_SECRET` and `STORE_SESSION_SECRET` must match so that session hashes are consistent between the test process and servers (otherwise session authentication fails with 401). Use the same dummy values shown above for both servers and tests.
 
 ### API Endpoints
 

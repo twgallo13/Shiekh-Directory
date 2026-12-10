@@ -1,0 +1,114 @@
+{
+  "contractVersion": "public-profile.v1",
+  "generatedAt": "2026-01-15T12:00:00.000Z",
+  "companyTiles": [
+    {
+      "key": "app",
+      "label": "Get the app",
+      "url": "https://apps.apple.com/us/app/example/idEXAMPLE",
+      "iosUrl": "https://apps.apple.com/us/app/example/idEXAMPLE",
+      "androidUrl": "https://play.google.com/store/apps/details?id=test.example.app",
+      "order": 3
+    },
+    {
+      "key": "instagram",
+      "label": "Instagram",
+      "url": "https://www.instagram.com/example/",
+      "order": 5
+    }
+  ],
+  "stores": [
+    {
+      "storeNumber": "9001",
+      "status": "Active",
+      "pageEnabled": true,
+      "updatedAt": "2026-01-15T12:00:00.000Z",
+      "name": "Example Store One",
+      "mallOrCenterName": "Example Mall",
+      "address": {
+        "street": "1 Example Way",
+        "suite": "Unit 4",
+        "city": "Exampleton",
+        "state": "CA",
+        "zip": "90001"
+      },
+      "timeZone": "America/Los_Angeles",
+      "phone": "+12135550142",
+      "hours": {
+        "weekly": {
+          "monday": {
+            "closed": false,
+            "intervals": [
+              {
+                "open": "10:00",
+                "close": "20:00"
+              }
+            ]
+          },
+          "tuesday": {
+            "closed": false,
+            "intervals": [
+              {
+                "open": "10:00",
+                "close": "18:00"
+              },
+              {
+                "open": "19:00",
+                "close": "21:00"
+              }
+            ]
+          },
+          "wednesday": {
+            "closed": false,
+            "intervals": [
+              {
+                "open": "22:00",
+                "close": "02:00"
+              }
+            ]
+          },
+          "thursday": {
+            "closed": true,
+            "intervals": []
+          },
+          "friday": {
+            "closed": false,
+            "intervals": [
+              {
+                "open": "10:00",
+                "close": "21:00"
+              }
+            ]
+          },
+          "saturday": {
+            "closed": false,
+            "intervals": [
+              {
+                "open": "10:00",
+                "close": "21:00"
+              }
+            ]
+          },
+          "sunday": {
+            "closed": true,
+            "intervals": []
+          }
+        },
+        "exceptions": [
+          {
+            "type": "holiday",
+            "label": "Example Day",
+            "startDate": "2099-07-04",
+            "endDate": "2099-07-04",
+            "closed": true,
+            "intervals": []
+          }
+        ]
+      },
+      "temporaryClosure": null,
+      "reviewUrl": "https://g.page/r/EXAMPLE9001/review",
+      "websiteUrl": "https://www.shiekh.com/stores/example-9001",
+      "magentoStoreId": "4207"
+    }
+  ]
+}

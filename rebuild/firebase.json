@@ -37,7 +37,7 @@
         ]
       },
       {
-        "source": "{/,/index.html,/sw.js,/manifest.json,/!(*.*|api|assets),/!(api|assets)/**}",
+        "source": "{/,/index.html,/sw.js,/manifest.json,/!(*.*|api|assets|store-assets),/!(api|assets|store-assets)/**}",
         "headers": [
           { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
         ]

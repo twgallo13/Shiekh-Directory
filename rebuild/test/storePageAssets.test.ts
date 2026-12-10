@@ -3,6 +3,15 @@ import assert from 'node:assert/strict';
 import { getTestDb, seedTestLocation, seedTestUsers, seedTestHierarchy } from './testHelpers';
 import { API_BASE, api } from './storePageHttp';
 import { randomBytes } from 'crypto';
+import { detectMimeType } from '../server/routes/storePageAssets';
+import sharp from 'sharp';
+
+async function createMinimalPng(): Promise<Buffer> {
+  const rawPixels = Buffer.alloc(600 * 600 * 3, 128);
+  return await sharp(rawPixels, { raw: { width: 600, height: 600, channels: 3 } })
+    .png()
+    .toBuffer();
+}
 
 describe('store page assets P3', () => {
   const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -143,40 +152,59 @@ describe('store page assets P3', () => {
   });
 
   describe('file type validation (unit tests)', () => {
-    it('magic number detection rejects dangerous file types', () => {
+    it('detectMimeType rejects SVG files', () => {
       const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg">');
-      assert.ok(svg[0] === 0x3C, 'SVG starts with <');
-
-      const gif = Buffer.from([0x47, 0x49, 0x46, 0x38]);
-      assert.ok(gif[0] === 0x47 && gif[1] === 0x49, 'GIF starts with GI');
-
-      const pdf = Buffer.from('%PDF-');
-      assert.ok(pdf[0] === 0x25, 'PDF starts with %');
-
-      const html = Buffer.from('<html');
-      assert.ok(html[0] === 0x3C, 'HTML starts with <');
+      assert.equal(detectMimeType(svg), null, 'SVG should be rejected');
     });
 
-    it('valid image magic numbers are detected', () => {
-      const pngMagic = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-      const jpegMagic = [0xFF, 0xD8, 0xFF];
-      const webpMagic = [0x52, 0x49, 0x46, 0x46];
+    it('detectMimeType rejects GIF files', () => {
+      const gif = Buffer.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]);
+      assert.equal(detectMimeType(gif), null, 'GIF should be rejected');
+    });
 
-      assert.equal(pngMagic[0], 0x89, 'PNG starts with 0x89');
-      assert.equal(jpegMagic[0], 0xFF, 'JPEG starts with 0xFF');
-      assert.equal(webpMagic[0], 0x52, 'WebP starts with R');
+    it('detectMimeType rejects PDF files', () => {
+      const pdf = Buffer.from('%PDF-1.4 test');
+      assert.equal(detectMimeType(pdf), null, 'PDF should be rejected');
+    });
+
+    it('detectMimeType rejects HTML files', () => {
+      const html = Buffer.from('<!DOCTYPE html><html>');
+      assert.equal(detectMimeType(html), null, 'HTML should be rejected');
+    });
+
+    it('detectMimeType accepts PNG files', () => {
+      const png = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, ...Array(100).fill(0)]);
+      assert.equal(detectMimeType(png), 'image/png');
+    });
+
+    it('detectMimeType accepts JPEG files', () => {
+      const jpeg = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, ...Array(100).fill(0)]);
+      assert.equal(detectMimeType(jpeg), 'image/jpeg');
+    });
+
+    it('detectMimeType accepts WebP files', () => {
+      const webpHeader = Buffer.from('RIFF');
+      const size = Buffer.alloc(4);
+      const webpMarker = Buffer.from('WEBP');
+      const webp = Buffer.concat([webpHeader, size, webpMarker, Buffer.alloc(100)]);
+      assert.equal(detectMimeType(webp), 'image/webp');
+    });
+
+    it('detectMimeType returns null for unknown formats', () => {
+      const random = Buffer.from([0x00, 0x01, 0x02, 0x03, 0x04, 0x05]);
+      assert.equal(detectMimeType(random), null);
     });
   });
 
   describe('cleanup dry run', () => {
-    it('does not delete any assets', async () => {
+    it('logs but does not delete retired assets past the 7-day window', async () => {
       const db = getTestDb();
       const oldRetiredId = randomBytes(16).toString('hex');
       const cutoff = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
       await db.collection('storePageAssets').doc(oldRetiredId).set({
         kind: 'storePhoto',
-        locationId: null,
-        storagePath: `company/${oldRetiredId}.webp`,
+        locationId: storeId,
+        storagePath: `stores/${storeId}/${oldRetiredId}.webp`,
         bytes: 1000,
         sha256: 'old123',
         contentType: 'image/webp',
@@ -186,9 +214,22 @@ describe('store page assets P3', () => {
         retiredAt: cutoff,
       });
 
-      const before = await db.collection('storePageAssets').doc(oldRetiredId).get();
-      assert.equal(before.exists, true);
-      assert.equal(before.data()?.status, 'retired');
+      const beforeDoc = await db.collection('storePageAssets').doc(oldRetiredId).get();
+      assert.equal(beforeDoc.exists, true, 'asset should exist before cleanup');
+      assert.equal(beforeDoc.data()?.status, 'retired');
+
+      const response = await api('/api/app/store-page-assets/cleanup', 'test-token-admin', {
+        method: 'POST',
+      });
+      assert.equal(response.status, 200);
+      const body = await response.json() as { data?: { dryRun?: boolean; eligible?: number; deleted?: number } };
+      assert.equal(body.data?.dryRun, true, 'cleanup should be dry-run only');
+      assert.equal(body.data?.deleted, 0, 'dry-run should not delete anything');
+      assert.ok(typeof body.data?.eligible === 'number', 'should report eligible count');
+
+      const afterDoc = await db.collection('storePageAssets').doc(oldRetiredId).get();
+      assert.equal(afterDoc.exists, true, 'asset should still exist after dry-run cleanup');
+      assert.equal(afterDoc.data()?.status, 'retired', 'status should be unchanged');
     });
   });
 
@@ -236,11 +277,45 @@ describe('store page assets P3', () => {
     });
   });
 
-  describe('version conflict messages', () => {
-    it('conflict message matches plan requirements', () => {
-      const expectedMessage = "Someone else saved first. Reload to see their changes. Copy anything you typed before reloading.";
-      assert.ok(expectedMessage.includes('Someone else saved first'));
-      assert.ok(expectedMessage.includes('Copy anything you typed'));
+  describe('version conflict handling', () => {
+    it('rejects photo upload with wrong expectedVersion', async () => {
+      const db = getTestDb();
+      const pageRef = db.collection('storePages').doc(storeId);
+      await pageRef.set({
+        locationId: storeId,
+        enabled: false,
+        version: 5,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }, { merge: true });
+
+      const minimalPng = await createMinimalPng();
+      const pngData = minimalPng.toString('base64');
+
+      const response = await api(`/api/app/store-page-assets/stores/${storeId}/photo`, 'test-token-admin', {
+        method: 'POST',
+        body: JSON.stringify({ imageData: pngData, expectedVersion: 3 }),
+      });
+      assert.equal(response.status, 409);
+      const body = await response.json() as { error?: { code?: string; message?: string } };
+      assert.equal(body.error?.code, 'version_conflict');
+      assert.ok(body.error?.message?.includes('Someone else saved first'), 'message should guide user');
+      assert.ok(body.error?.message?.includes('Copy anything you typed'), 'message should suggest copying');
+    });
+
+    it('rejects upload when expectedVersion is missing', async () => {
+      const pngData = Buffer.from([
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+        ...Array(100).fill(0),
+      ]).toString('base64');
+
+      const response = await api(`/api/app/store-page-assets/stores/${storeId}/photo`, 'test-token-admin', {
+        method: 'POST',
+        body: JSON.stringify({ imageData: pngData }),
+      });
+      assert.equal(response.status, 400);
+      const body = await response.json() as { error?: { code?: string } };
+      assert.equal(body.error?.code, 'missing_expected_version');
     });
   });
 });
@@ -255,5 +330,107 @@ describe('hosting headers and 404 behavior', () => {
     const body = await response.json().catch(() => null);
     assert.ok(body && typeof body === 'object');
     assert.equal((body as { error?: { code?: string } }).error?.code, 'not_found');
+  });
+});
+
+describe('end-to-end image upload', { skip: !process.env.STORE_PAGE_ASSETS_BUCKET }, () => {
+  const suffix = `e2e${Date.now().toString(36)}`;
+  let storeId = '';
+
+  before(async () => {
+    await seedTestUsers();
+    const hierarchy = await seedTestHierarchy(suffix);
+    storeId = await seedTestLocation({
+      storeNumber: `92${suffix.slice(-4)}`,
+      name: 'E2E Upload Store',
+      kind: 'store',
+      lifecycle: 'active',
+      districtId: hierarchy.districtId,
+      regionId: hierarchy.regionId,
+    });
+    const db = getTestDb();
+    await db.collection('storePages').doc(storeId).set({
+      locationId: storeId,
+      enabled: false,
+      version: 1,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+  });
+
+  it('uploads store photo and serves it via /store-assets/', async () => {
+    const minimalPng = await createMinimalPng();
+    const imageData = minimalPng.toString('base64');
+
+    const uploadResponse = await api(`/api/app/store-page-assets/stores/${storeId}/photo`, 'test-token-admin', {
+      method: 'POST',
+      body: JSON.stringify({ imageData, expectedVersion: 1 }),
+    });
+
+    if (uploadResponse.status === 500) {
+      const body = await uploadResponse.json() as { error?: { code?: string } };
+      if (body.error?.code === 'storage_not_configured') {
+        assert.ok(true, 'skipping: storage not configured');
+        return;
+      }
+    }
+
+    assert.equal(uploadResponse.status, 200, 'upload should succeed');
+    const uploadBody = await uploadResponse.json() as { data?: { assetId?: string } };
+    assert.ok(uploadBody.data?.assetId, 'should return asset ID');
+
+    const serveResponse = await fetch(`${API_BASE}/store-assets/${uploadBody.data.assetId}`);
+    assert.equal(serveResponse.status, 200, 'asset should be serveable');
+    const contentType = serveResponse.headers.get('content-type');
+    assert.ok(contentType?.startsWith('image/'), 'should serve as image');
+  });
+
+  it('replaces photo and retires old asset', async () => {
+    const db = getTestDb();
+    const pageDoc = await db.collection('storePages').doc(storeId).get();
+    const currentVersion = pageDoc.data()?.version || 1;
+    const oldPhotoId = pageDoc.data()?.photoId;
+
+    const minimalPng = await createMinimalPng();
+    const imageData = minimalPng.toString('base64');
+
+    const uploadResponse = await api(`/api/app/store-page-assets/stores/${storeId}/photo`, 'test-token-admin', {
+      method: 'POST',
+      body: JSON.stringify({ imageData, expectedVersion: currentVersion }),
+    });
+
+    if (uploadResponse.status === 500) {
+      const body = await uploadResponse.json() as { error?: { code?: string } };
+      if (body.error?.code === 'storage_not_configured') {
+        assert.ok(true, 'skipping: storage not configured');
+        return;
+      }
+    }
+
+    assert.equal(uploadResponse.status, 200);
+    const body = await uploadResponse.json() as { data?: { assetId?: string } };
+    assert.ok(body.data?.assetId);
+    assert.notEqual(body.data?.assetId, oldPhotoId, 'should create new asset');
+
+    if (oldPhotoId) {
+      const oldAssetDoc = await db.collection('storePageAssets').doc(oldPhotoId).get();
+      assert.equal(oldAssetDoc.data()?.status, 'retired', 'old asset should be retired');
+    }
+  });
+
+  it('rejects dangerous file types on actual upload attempt', async () => {
+    const db = getTestDb();
+    const pageDoc = await db.collection('storePages').doc(storeId).get();
+    const currentVersion = pageDoc.data()?.version || 1;
+
+    const svgData = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString('base64');
+    const uploadResponse = await api(`/api/app/store-page-assets/stores/${storeId}/photo`, 'test-token-admin', {
+      method: 'POST',
+      body: JSON.stringify({ imageData: svgData, expectedVersion: currentVersion }),
+    });
+
+    assert.equal(uploadResponse.status, 400);
+    const body = await uploadResponse.json() as { error?: { code?: string } };
+    assert.equal(body.error?.code, 'invalid_image');
   });
 });

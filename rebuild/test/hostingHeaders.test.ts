@@ -74,6 +74,8 @@ const PATHS = [
   '/person/a.b',
   '/people/',
   '/locations/abc/',
+  '/store-assets/abc123',
+  '/store-assets/def456.webp',
 ];
 
 describe('firebase.json hosting headers', () => {
@@ -86,6 +88,7 @@ describe('firebase.json hosting headers', () => {
     ]);
     assert.deepEqual(config.hosting.rewrites, [
       { source: '/api/**', function: 'api' },
+      { source: '/store-assets/**', function: 'api' },
       { source: '!/functions.js', destination: '/index.html' },
     ]);
   });
@@ -153,6 +156,18 @@ describe('firebase.json hosting headers', () => {
       assert.equal(matches(minimatch, urlPath, cacheRules).length, 0, urlPath);
       assert.equal(matches(matchesGlob, urlPath, cacheRules).length, 0, urlPath);
       assert.equal(matches(minimatch, urlPath, referrerRules).length, 0, urlPath);
+    }
+  });
+
+  it('caches store-assets as immutable with nosniff', () => {
+    const nosniffRules = rulesWith('X-Content-Type-Options');
+    for (const urlPath of ['/store-assets/abc123', '/store-assets/def456.webp']) {
+      const cacheFound = matches(minimatch, urlPath, cacheRules);
+      assert.equal(cacheFound.length, 1, `${urlPath} cache`);
+      assert.equal(cacheFound[0].value, IMMUTABLE, `${urlPath} cache value`);
+      const nosniffFound = matches(minimatch, urlPath, nosniffRules);
+      assert.equal(nosniffFound.length, 1, `${urlPath} nosniff`);
+      assert.equal(nosniffFound[0].value, 'nosniff', `${urlPath} nosniff value`);
     }
   });
 

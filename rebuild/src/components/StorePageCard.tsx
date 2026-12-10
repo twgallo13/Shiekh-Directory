@@ -147,10 +147,25 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
     }
   };
 
+  function arrayBufferToBase64(buffer: ArrayBuffer): string {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const chunkSize = 8192;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      const chunk = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+      binary += String.fromCharCode.apply(null, Array.from(chunk));
+    }
+    return btoa(binary);
+  }
+
   const uploadPhoto = async (file: File) => {
+    if (!page) return;
     const buffer = await file.arrayBuffer();
-    const base64 = btoa(String.fromCharCode(...new Uint8Array(buffer)));
-    const response = await apiPost(`/api/app/store-page-assets/stores/${locationId}/photo`, { imageData: base64 });
+    const base64 = arrayBufferToBase64(buffer);
+    const response = await apiPost(`/api/app/store-page-assets/stores/${locationId}/photo`, {
+      imageData: base64,
+      expectedVersion: page.version,
+    });
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
       throw new Error(payload.error?.message || 'Failed to upload photo');

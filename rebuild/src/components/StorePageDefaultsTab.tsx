@@ -47,10 +47,25 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
   ));
   useAdminUnsavedChanges(isDirty);
 
+  function arrayBufferToBase64(buffer: ArrayBuffer): string {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const chunkSize = 8192;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      const chunk = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+      binary += String.fromCharCode.apply(null, Array.from(chunk));
+    }
+    return btoa(binary);
+  }
+
   const uploadLogo = async (file: File) => {
+    if (!defaults) return;
     const buffer = await file.arrayBuffer();
-    const base64 = btoa(String.fromCharCode(...new Uint8Array(buffer)));
-    const response = await apiPost('/api/app/store-page-assets/company/logo', { imageData: base64 });
+    const base64 = arrayBufferToBase64(buffer);
+    const response = await apiPost('/api/app/store-page-assets/company/logo', {
+      imageData: base64,
+      expectedVersion: defaults.version,
+    });
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
       throw new Error(payload.error?.message || 'Failed to upload logo');
@@ -59,9 +74,13 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
   };
 
   const uploadDefaultImage = async (file: File) => {
+    if (!defaults) return;
     const buffer = await file.arrayBuffer();
-    const base64 = btoa(String.fromCharCode(...new Uint8Array(buffer)));
-    const response = await apiPost('/api/app/store-page-assets/company/default-image', { imageData: base64 });
+    const base64 = arrayBufferToBase64(buffer);
+    const response = await apiPost('/api/app/store-page-assets/company/default-image', {
+      imageData: base64,
+      expectedVersion: defaults.version,
+    });
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
       throw new Error(payload.error?.message || 'Failed to upload default image');

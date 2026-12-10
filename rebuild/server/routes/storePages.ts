@@ -443,39 +443,78 @@ async function writeStorePage(db: Firestore, input: WriteInput): Promise<StorePa
   });
 }
 
+/** Everything the Admin All stores screen reads from the company defaults (Admin route). */
+async function readDefaultsPayload(db: Firestore) {
+  const snap = await db.collection('settings').doc('storePageDefaults').get();
+  const data = snap.data();
+  const parsed = data ? validateStorePageTiles(data.tiles) : null;
+  const tiles = parsed?.ok ? parsed.tiles : EMPTY_STORE_PAGE_TILES;
+  const findStore = validateFindStoreUrl(data?.findStoreUrl);
+  const defaultImageUrl = validateDefaultStoreImageUrl(data?.defaultStoreImageUrl);
+  return {
+    version: snap.exists ? Number(data?.version ?? 0) : 0,
+    updatedAt: data?.updatedAt ?? null,
+    updatedBy: data?.updatedBy ?? null,
+    tiles,
+    findStoreUrl: findStore.ok ? findStore.href : null,
+    defaultStoreImageUrl: defaultImageUrl.ok ? defaultImageUrl.href : null,
+    linkGridMax: resolveLinkGridMax(data?.linkGridMax),
+    customerService: resolveCustomerService(data?.customerService),
+    undoFields: data?.lastChange && Number(data.lastChange.newVersion) === Number(data?.version ?? 0) && Array.isArray(data.lastChange.fields)
+      ? data.lastChange.fields.filter((f: string) => f === 'linkGridMax' || f === 'customerService')
+      : [],
+    canUndoSettings: !!data?.lastChange
+      && Number(data.lastChange.newVersion) === Number(data?.version ?? 0)
+      && Array.isArray(data.lastChange.fields)
+      && data.lastChange.fields.some((f: string) => f === 'linkGridMax' || f === 'customerService'),
+    defaultImage: {
+      source: 'dynamic-qr',
+      label: 'Company default image · Set by Shiekh',
+    },
+  };
+}
+
+/**
+ * Read-only copy of the All stores defaults for Admins and Stewards (Theo, Dec 9, 1:17 PM PT).
+ * It is its own route, outside the Admin-only /api/app/admin router, so no other admin route opens to Stewards.
+ * Only GET exists here. It leaves out who saved last (updatedBy) and the undo fields, which a view-only screen does not show.
+ */
+export function createStorePageDefaultsViewRouter(db: Firestore): Router {
+  const router = Router();
+  router.get('/', async (_req: Request, res: Response) => {
+    try {
+      const authUser = res.locals.authUser as AuthUser | undefined;
+      if (!authUser) return errorBody(res, 401, 'unauthorized', 'Not authenticated');
+      if (authUser.role !== 'Admin' && authUser.role !== 'Steward') {
+        return errorBody(res, 403, 'forbidden', 'Only an Admin or Steward can view these settings');
+      }
+      const full = await readDefaultsPayload(db);
+      // Allow-list: only what the read-only All stores screen shows.
+      return res.json({
+        data: {
+          version: full.version,
+          updatedAt: full.updatedAt,
+          tiles: full.tiles,
+          findStoreUrl: full.findStoreUrl,
+          defaultStoreImageUrl: full.defaultStoreImageUrl,
+          linkGridMax: full.linkGridMax,
+          customerService: full.customerService,
+          defaultImage: full.defaultImage,
+        },
+      });
+    } catch (error) {
+      console.error('View store page defaults error:', error);
+      return errorBody(res, 500, 'get_error', 'Failed to load store landing page defaults');
+    }
+  });
+  return router;
+}
+
 export function registerStorePageDefaultRoutes(router: Router, db: Firestore): void {
   registerStorePageSettingsRoutes(router, db);
   router.get('/store-page-defaults', async (_req: Request, res: Response) => {
     try {
-      const snap = await db.collection('settings').doc('storePageDefaults').get();
-      const data = snap.data();
-      const parsed = data ? validateStorePageTiles(data.tiles) : null;
-      const tiles = parsed?.ok ? parsed.tiles : EMPTY_STORE_PAGE_TILES;
-      const findStore = validateFindStoreUrl(data?.findStoreUrl);
-      const defaultImageUrl = validateDefaultStoreImageUrl(data?.defaultStoreImageUrl);
-      return res.json({
-        data: {
-          version: snap.exists ? Number(data?.version ?? 0) : 0,
-          updatedAt: data?.updatedAt ?? null,
-          updatedBy: data?.updatedBy ?? null,
-          tiles,
-          findStoreUrl: findStore.ok ? findStore.href : null,
-          defaultStoreImageUrl: defaultImageUrl.ok ? defaultImageUrl.href : null,
-          linkGridMax: resolveLinkGridMax(data?.linkGridMax),
-          customerService: resolveCustomerService(data?.customerService),
-          undoFields: data?.lastChange && Number(data.lastChange.newVersion) === Number(data?.version ?? 0) && Array.isArray(data.lastChange.fields)
-            ? data.lastChange.fields.filter((f: string) => f === 'linkGridMax' || f === 'customerService')
-            : [],
-          canUndoSettings: !!data?.lastChange
-            && Number(data.lastChange.newVersion) === Number(data?.version ?? 0)
-            && Array.isArray(data.lastChange.fields)
-            && data.lastChange.fields.some((f: string) => f === 'linkGridMax' || f === 'customerService'),
-          defaultImage: {
-            source: 'dynamic-qr',
-            label: 'Company default image · Set by Shiekh',
-          },
-        },
-      });
+      return res.json({ data: await readDefaultsPayload(db) });
     } catch (error) {
       console.error('Get store page defaults error:', error);
       return errorBody(res, 500, 'get_error', 'Failed to load store landing page defaults');

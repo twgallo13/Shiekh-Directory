@@ -93,6 +93,23 @@ export async function apiPatch(
   });
 }
 
-export async function apiDelete(url: string, options: ApiRequestOptions = {}): Promise<Response> {
-  return apiFetch(url, { ...options, method: 'DELETE' });
+export async function apiDelete(
+  url: string,
+  body?: unknown,
+  options: ApiRequestOptions = {}
+): Promise<Response> {
+  const headers: Record<string, string> = {
+    ...options.headers,
+  };
+  
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  return apiFetch(url, {
+    ...options,
+    method: 'DELETE',
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
 }

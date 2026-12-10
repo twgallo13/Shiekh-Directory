@@ -34,6 +34,8 @@ interface StorePageDoc {
   createdAt?: string;
   updatedAt: string;
   updatedBy: string;
+  photoAssetId?: string | null;
+  photoUrl?: string | null;
 }
 
 function errorBody(res: Response, status: number, code: string, message: string) {
@@ -165,6 +167,7 @@ export function createStorePagesRouter(db: Firestore): Router {
             source: 'dynamic-qr',
             label: 'Company default image · Set by Shiekh',
           },
+          photoUrl: page?.photoUrl ?? null,
         },
       });
     } catch (error) {
@@ -403,6 +406,15 @@ export function registerStorePageDefaultRoutes(router: Router, db: Firestore): v
       const tiles = parsed?.ok ? parsed.tiles : EMPTY_STORE_PAGE_TILES;
       const findStore = validateFindStoreUrl(data?.findStoreUrl);
       const defaultImageUrl = validateDefaultStoreImageUrl(data?.defaultStoreImageUrl);
+      const logoAssetId = data?.brand?.logoAssetId;
+      const logoUrl = typeof logoAssetId === 'string' && logoAssetId
+        ? `https://directory.shiekh.store/store-assets/${logoAssetId}`
+        : null;
+      const defaultStoreImageAssetId = data?.defaultStoreImageAssetId;
+      const defaultStoreImageAssetUrl = typeof defaultStoreImageAssetId === 'string' && defaultStoreImageAssetId
+        ? `https://directory.shiekh.store/store-assets/${defaultStoreImageAssetId}`
+        : null;
+
       return res.json({
         data: {
           version: snap.exists ? Number(data?.version ?? 0) : 0,
@@ -415,6 +427,8 @@ export function registerStorePageDefaultRoutes(router: Router, db: Firestore): v
             source: 'dynamic-qr',
             label: 'Company default image · Set by Shiekh',
           },
+          logoUrl,
+          defaultStoreImageAssetUrl,
         },
       });
     } catch (error) {

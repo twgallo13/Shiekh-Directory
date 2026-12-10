@@ -4,6 +4,8 @@ import { COMPANY_TILE_KEYS, COMPANY_TILE_LABELS, type CompanyTileKey, type Store
 import { validateDefaultStoreImageUrl, validateFindStoreUrl } from '../lib/storePageValidation';
 import { Dialog } from './Dialog';
 import { useAdminUnsavedChanges } from './admin/AdminUnsavedChanges';
+import { ImageUpload } from './ImageUpload';
+import { apiPost } from '../lib/api';
 
 interface DefaultsPayload {
   version: number;
@@ -12,6 +14,8 @@ interface DefaultsPayload {
   findStoreUrl: string | null;
   defaultStoreImageUrl: string | null;
   defaultImage: { source: string; label: string };
+  logoUrl?: string | null;
+  defaultStoreImageAssetUrl?: string | null;
 }
 
 export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise<string> }) {
@@ -31,6 +35,28 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
     || defaultStoreImageUrl !== (defaults.defaultStoreImageUrl || '')
   ));
   useAdminUnsavedChanges(isDirty);
+
+  const uploadLogo = async (file: File) => {
+    const buffer = await file.arrayBuffer();
+    const base64 = btoa(String.fromCharCode(...new Uint8Array(buffer)));
+    const response = await apiPost('/api/app/store-page-assets/company/logo', { imageData: base64 });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error?.message || 'Failed to upload logo');
+    }
+    await load();
+  };
+
+  const uploadDefaultImage = async (file: File) => {
+    const buffer = await file.arrayBuffer();
+    const base64 = btoa(String.fromCharCode(...new Uint8Array(buffer)));
+    const response = await apiPost('/api/app/store-page-assets/company/default-image', { imageData: base64 });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error?.message || 'Failed to upload default image');
+    }
+    await load();
+  };
 
   const load = useCallback(async () => {
     try {
@@ -129,6 +155,20 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
       </div>
       {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
       <div className="space-y-4">
+        <ImageUpload
+          label="Company logo"
+          currentUrl={defaults.logoUrl || null}
+          onUpload={uploadLogo}
+          maxSizeMb={2}
+          disabled={saving}
+        />
+        <ImageUpload
+          label="Default store image"
+          currentUrl={defaults.defaultStoreImageAssetUrl || null}
+          onUpload={uploadDefaultImage}
+          maxSizeMb={5}
+          disabled={saving}
+        />
         <div className="border border-gray-200 rounded-lg p-3 space-y-2">
           <label className="block text-sm text-gray-700" htmlFor="find-store-url">Find-a-store page URL</label>
           <input

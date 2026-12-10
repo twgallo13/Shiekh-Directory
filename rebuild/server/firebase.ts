@@ -1,10 +1,12 @@
 import { initializeApp, cert, getApps, type App } from 'firebase-admin/app';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { getAuth, type Auth } from 'firebase-admin/auth';
+import { getStorage, type Storage } from 'firebase-admin/storage';
 
 let app: App | null = null;
 let db: Firestore | null = null;
 let auth: Auth | null = null;
+let storage: Storage | null = null;
 
 export function createFirestoreClient(): Firestore {
   if (db) return db;
@@ -47,4 +49,15 @@ export function getAuthClient(): Auth {
   return auth;
 }
 
-export { type Firestore, type Auth };
+export function getStorageClient(): Storage {
+  if (storage) return storage;
+  
+  if (!app) {
+    createFirestoreClient();
+  }
+  
+  storage = getStorage(app!);
+  return storage;
+}
+
+export { type Firestore, type Auth, type Storage };

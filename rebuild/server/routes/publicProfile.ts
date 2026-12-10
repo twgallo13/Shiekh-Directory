@@ -29,6 +29,8 @@ interface PageRecord {
   magentoStoreId?: string | null;
   pageEnabled?: boolean;
   updatedAt?: string;
+  photoAssetId?: string | null;
+  photoUrl?: string | null;
 }
 
 /**
@@ -90,6 +92,9 @@ export function buildPublicStore(
     websiteUrl: website.ok ? website.href : null,
     magentoStoreId: magento.ok ? magento.id : null,
   };
+  if (page?.photoUrl && typeof page.photoUrl === 'string') {
+    body.photoUrl = page.photoUrl;
+  }
   return body;
 }
 
@@ -181,7 +186,13 @@ function savedPublicUrl(raw: unknown, read: (value: unknown) => { action: string
   return parsed.action === 'set' && parsed.href ? parsed.href : null;
 }
 
-async function loadDefaults(db: Firestore): Promise<{ tiles: Record<string, unknown>[]; links: Record<string, string> }> {
+interface DefaultsResult {
+  tiles: Record<string, unknown>[];
+  links: Record<string, string>;
+  brand?: { logoUrl: string };
+}
+
+async function loadDefaults(db: Firestore): Promise<DefaultsResult> {
   const snap = await db.collection('settings').doc('storePageDefaults').get();
   if (!snap.exists) return { tiles: [], links: {} };
   const data = snap.data();
@@ -190,7 +201,15 @@ async function loadDefaults(db: Firestore): Promise<{ tiles: Record<string, unkn
   const defaultStoreImageUrl = savedPublicUrl(data?.defaultStoreImageUrl, readDefaultStoreImageUrl);
   if (findStoreUrl) links.findStoreUrl = findStoreUrl;
   if (defaultStoreImageUrl) links.defaultStoreImageUrl = defaultStoreImageUrl;
-  return { tiles: companyTiles(data?.tiles), links };
+
+  const result: DefaultsResult = { tiles: companyTiles(data?.tiles), links };
+
+  const logoAssetId = data?.brand?.logoAssetId;
+  if (typeof logoAssetId === 'string' && logoAssetId) {
+    result.brand = { logoUrl: `https://directory.shiekh.store/store-assets/${logoAssetId}` };
+  }
+
+  return result;
 }
 
 function chooseLocation(docs: FirebaseFirestore.QueryDocumentSnapshot[]): FirebaseFirestore.QueryDocumentSnapshot | null {
@@ -270,6 +289,7 @@ export function createPublicProfileRouter(db: Firestore): Router {
         generatedAt: new Date().toISOString(),
         companyTiles: defaults.tiles,
       };
+      if (defaults.brand) body.brand = defaults.brand;
       if (defaults.links.findStoreUrl) body.findStoreUrl = defaults.links.findStoreUrl;
       if (defaults.links.defaultStoreImageUrl) body.defaultStoreImageUrl = defaults.links.defaultStoreImageUrl;
       body.stores = stores;
@@ -295,6 +315,7 @@ export function createPublicProfileRouter(db: Firestore): Router {
         generatedAt: new Date().toISOString(),
         companyTiles: defaults.tiles,
       };
+      if (defaults.brand) body.brand = defaults.brand;
       if (defaults.links.findStoreUrl) body.findStoreUrl = defaults.links.findStoreUrl;
       if (defaults.links.defaultStoreImageUrl) body.defaultStoreImageUrl = defaults.links.defaultStoreImageUrl;
       body.stores = [await toPublic(db, chosen)];

@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ExternalLink, Lock, Pencil } from 'lucide-react';
 import type { AuthUser } from '../types';
-import { apiGet, apiPatch, apiPost } from '../lib/api';
+import { apiGet, apiPatch, apiPost, apiDelete } from '../lib/api';
 import { Dialog, FormField } from './Dialog';
 import { storePageUrl } from '../constants/storePage';
 import { validateReviewUrl, validateWebsiteUrl, parseMagentoStoreId } from '../lib/storePageValidation';
+import { ImageUpload } from './ImageUpload';
 
 interface StorePageTile {
   key: string;
@@ -36,6 +37,7 @@ interface StorePageData {
   pendingRequest: PendingRequest | null;
   tiles: StorePageTile[];
   defaultImage: { source: string; label: string };
+  photoUrl?: string | null;
 }
 
 interface StorePageCardProps {
@@ -124,6 +126,29 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
     } finally {
       setSaving(false);
     }
+  };
+
+  const uploadPhoto = async (file: File) => {
+    const buffer = await file.arrayBuffer();
+    const base64 = btoa(String.fromCharCode(...new Uint8Array(buffer)));
+    const response = await apiPost(`/api/app/store-page-assets/stores/${locationId}/photo`, { imageData: base64 });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error?.message || 'Failed to upload photo');
+    }
+    await load();
+  };
+
+  const removePhoto = async () => {
+    if (!page) return;
+    const response = await apiDelete(`/api/app/store-page-assets/stores/${locationId}/photo`, {
+      expectedVersion: page.version,
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error?.message || 'Failed to remove photo');
+    }
+    await load();
   };
 
   const confirmVisibility = async () => {
@@ -447,6 +472,21 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
             <p className="font-medium text-gray-900">Company default image</p>
             <p>{page.defaultImage?.label || 'Company default image · Set by Shiekh'}</p>
           </div>
+
+          {privileged && (
+            <ImageUpload
+              label="Store photo"
+              currentUrl={page.photoUrl || null}
+              onUpload={uploadPhoto}
+              onRemove={removePhoto}
+              maxSizeMb={5}
+              disabled={saving}
+              showRemove={true}
+              showUseDefault={!!page.photoUrl}
+              onUseDefault={removePhoto}
+              defaultLabel="Use company default"
+            />
+          )}
         </div>
       )}
 

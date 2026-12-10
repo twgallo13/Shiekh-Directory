@@ -36,6 +36,7 @@ import { createWorkflowRulesRouter } from './routes/workflowRules';
 import { createSignInSettingsRouter } from './routes/signInSettings';
 import { createStorePagesRouter } from './routes/storePages';
 import { createPublicProfileRouter } from './routes/publicProfile';
+import { createStorePageAssetsRouter, serveStoreAsset } from './routes/storePageAssets';
 import { createFirestoreClient } from './firebase';
 
 const app = express();
@@ -79,6 +80,7 @@ app.use('/api/app/email-settings', createEmailSettingsRouter(db));
 app.use('/api/app/workflow-rules', createWorkflowRulesRouter(db));
 app.use('/api/app/signin-settings', createSignInSettingsRouter(db));
 app.use('/api/app/store-pages', createStorePagesRouter(db));
+app.use('/api/app/store-page-assets', createStorePageAssetsRouter(db));
 app.use('/api/store-auth', createOptionalAuthMiddleware(db), createAuthUserMiddleware(db), createStoreAuthRouter(db));
 
 // Legacy API routes (v1/v2/v3)
@@ -86,6 +88,15 @@ app.use('/api/v1', createLegacyApiAuthMiddleware(db), createLegacyV1Router(db));
 app.use('/api/v2', createLegacyApiAuthMiddleware(db), createLegacyV2Router(db));
 app.use('/api/v3', createLegacyApiAuthMiddleware(db), createLegacyV3Router(db));
 app.use('/api/public-profile/v1', createLegacyApiAuthMiddleware(db), createPublicProfileRouter(db));
+
+app.get('/store-assets/:assetId', async (req: Request, res: Response) => {
+  try {
+    await serveStoreAsset(db, req.params.assetId, res);
+  } catch (error) {
+    console.error('Store asset error:', error);
+    res.status(404).json({ error: { code: 'not_found', message: 'Asset not found' } });
+  }
+});
 
 app.get('/api/health', (_req: Request, res: Response) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });

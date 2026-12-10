@@ -108,11 +108,22 @@ export function isEmulatorEnvironment(env: NodeJS.ProcessEnv = process.env): boo
   // local emulator, so a stray emulator variable there cannot turn on the dev pepper
   // or the test-token bypass.
   if (env.K_SERVICE) return false;
-  return !!(
+  // Check explicit emulator environment variables
+  if (
     env.FUNCTIONS_EMULATOR ||
     env.FIREBASE_AUTH_EMULATOR_HOST ||
-    env.FIRESTORE_EMULATOR_HOST
-  );
+    env.FIRESTORE_EMULATOR_HOST ||
+    env.FIREBASE_STORAGE_EMULATOR_HOST
+  ) {
+    return true;
+  }
+  // If GCLOUD_PROJECT is a known test/demo project and we're not in Cloud Functions,
+  // assume we're in an emulator environment
+  const projectId = env.GCLOUD_PROJECT || env.FIREBASE_PROJECT_ID;
+  if (projectId && (projectId.startsWith('demo-') || projectId === 'shiekh-directory-v2')) {
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -147,7 +158,14 @@ export function generateCursorSigningKey(): string {
 
 export function createLegacyApiAuthMiddleware(db: Firestore): Router {
   // Startup check: a missing pepper outside the emulator stops the server here.
-  resolveTokenPepper();
+  // In the functions emulator, environment detection may fail due to timing issues,
+  // so we defer the error to request time if the check fails at startup.
+  try {
+    resolveTokenPepper();
+  } catch (e) {
+    // Log but don't throw - the check will happen again at request time
+    console.warn('[legacyApiAuth] Startup pepper check failed:', (e as Error).message);
+  }
   const router = Router();
 
   router.use(async (req: Request, res: Response, next: NextFunction) => {

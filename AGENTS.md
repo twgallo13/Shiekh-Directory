@@ -6,8 +6,8 @@
 - Install: `cd rebuild && npm ci`.
 - Start the Firebase emulators (Firestore on 127.0.0.1:8080, Auth on 127.0.0.1:9099): `cd rebuild && npm run dev:emulators`.
 - Start both test API servers against the emulators, each in its own terminal, from rebuild/. Use local dummy values for STORE_AUTH_TOKEN_SECRET and STORE_SESSION_SECRET; never use or print real secrets.
-  - `PORT=3001 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 GCLOUD_PROJECT=shiekh-directory-v2 npx tsx server/index.ts`
-  - `PORT=13951 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 GCLOUD_PROJECT=shiekh-directory-v2 npx tsx server/index.ts`
+  - `PORT=3001 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 GCLOUD_PROJECT=shiekh-directory-v2 STORE_AUTH_TOKEN_SECRET=<local-dummy-32-plus-chars> STORE_SESSION_SECRET=<local-dummy-32-plus-chars> npx tsx server/index.ts`
+  - `PORT=13951 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 GCLOUD_PROJECT=shiekh-directory-v2 STORE_AUTH_TOKEN_SECRET=<local-dummy-32-plus-chars> STORE_SESSION_SECRET=<local-dummy-32-plus-chars> npx tsx server/index.ts`
   - Some tests call port 3001 and others call port 13951. Without 13951 those tests fail with ECONNREFUSED.
 
 ## Tests
@@ -26,5 +26,3 @@ Run from rebuild/, with the emulators and both test servers running:
 - Mark an item fixed only when you cite the file and line. Check git diff before reporting.
 - If a requirement cannot be met, say so with evidence and stop. Do not redefine it.
 - Push once per round with all fixes.
-
-Done means: the draft PR changes only AGENTS.md, and its content matches the text above. Report the PR URL, the head commit, and the output of `git diff --stat origin/main...HEAD`.

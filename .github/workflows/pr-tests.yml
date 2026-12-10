@@ -1,0 +1,145 @@
+name: PR Tests
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: rebuild/package-lock.json
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: rebuild
+
+      - name: Start Firebase Emulators
+        run: |
+          npx firebase emulators:start --only auth,firestore --project shiekh-directory-v2 &
+          EMULATOR_PID=$!
+          echo "EMULATOR_PID=$EMULATOR_PID" >> $GITHUB_ENV
+
+          # Wait for Firestore (8080) and Auth (9099) to be ready
+          timeout=60
+          elapsed=0
+          while [ $elapsed -lt $timeout ]; do
+            if nc -z 127.0.0.1 8080 && nc -z 127.0.0.1 9099; then
+              echo "Emulators are ready"
+              break
+            fi
+            sleep 1
+            elapsed=$((elapsed + 1))
+          done
+
+          if [ $elapsed -ge $timeout ]; then
+            echo "ERROR: Emulators did not start within ${timeout}s"
+            exit 1
+          fi
+        working-directory: rebuild
+
+      - name: Generate secrets and start API servers
+        run: |
+          AUTH_SECRET=$(openssl rand -base64 48)
+          SESSION_SECRET=$(openssl rand -base64 48)
+
+          # Start server on port 3001
+          FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 \
+          FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
+          GCLOUD_PROJECT=shiekh-directory-v2 \
+          STORE_AUTH_TOKEN_SECRET="$AUTH_SECRET" \
+          STORE_SESSION_SECRET="$SESSION_SECRET" \
+          PORT=3001 \
+          npm run dev:server &
+          SERVER1_PID=$!
+
+          # Start server on port 13951
+          FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 \
+          FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
+          GCLOUD_PROJECT=shiekh-directory-v2 \
+          STORE_AUTH_TOKEN_SECRET="$AUTH_SECRET" \
+          STORE_SESSION_SECRET="$SESSION_SECRET" \
+          PORT=13951 \
+          npm run dev:server &
+          SERVER2_PID=$!
+
+          echo "SERVER1_PID=$SERVER1_PID" >> $GITHUB_ENV
+          echo "SERVER2_PID=$SERVER2_PID" >> $GITHUB_ENV
+
+          # Wait for both servers to be healthy
+          timeout=60
+          elapsed=0
+          server1_ready=false
+          server2_ready=false
+
+          while [ $elapsed -lt $timeout ]; do
+            if [ "$server1_ready" = "false" ]; then
+              if curl -s http://127.0.0.1:3001/api/health > /dev/null 2>&1; then
+                echo "Server on port 3001 is ready"
+                server1_ready=true
+              fi
+            fi
+
+            if [ "$server2_ready" = "false" ]; then
+              if curl -s http://127.0.0.1:13951/api/health > /dev/null 2>&1; then
+                echo "Server on port 13951 is ready"
+                server2_ready=true
+              fi
+            fi
+
+            if [ "$server1_ready" = "true" ] && [ "$server2_ready" = "true" ]; then
+              echo "Both servers are ready"
+              break
+            fi
+
+            sleep 1
+            elapsed=$((elapsed + 1))
+          done
+
+          if [ "$server1_ready" = "false" ] || [ "$server2_ready" = "false" ]; then
+            echo "ERROR: Servers did not start within ${timeout}s"
+            echo "Server 3001 ready: $server1_ready"
+            echo "Server 13951 ready: $server2_ready"
+            exit 1
+          fi
+        working-directory: rebuild
+
+      - name: Run lint
+        run: npm run lint
+        working-directory: rebuild
+
+      - name: Run tests
+        run: |
+          npm test 2>&1 | tee test-output.log
+          TEST_EXIT_CODE=${PIPESTATUS[0]}
+
+          # Check for skipped tests due to missing server
+          if grep -q "Server not available" test-output.log; then
+            echo "ERROR: Tests were skipped because a server was not available"
+            cat test-output.log
+            exit 1
+          fi
+
+          exit $TEST_EXIT_CODE
+        working-directory: rebuild
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+          FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099

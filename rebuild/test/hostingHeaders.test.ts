@@ -26,7 +26,7 @@ interface HeaderRule {
 interface FirebaseHosting {
   ignore: string[];
   headers: HeaderRule[];
-  rewrites: Array<{ source: string; function?: string; destination?: string }>;
+  rewrites: Array<{ source?: string; regex?: string; function?: string; destination?: string }>;
 }
 
 const NO_CACHE = 'no-cache, no-store, must-revalidate';
@@ -86,11 +86,12 @@ describe('firebase.json hosting headers', () => {
       { source: '/verify/**', value: 'no-referrer' },
       { source: '/dm-verify/**', value: 'no-referrer' },
     ]);
-    assert.deepEqual(config.hosting.rewrites, [
-      { source: '/api/**', function: 'api' },
-      { source: '/store-assets/**', function: 'api' },
-      { source: '!/functions.js', destination: '/index.html' },
-    ]);
+    const rewrites = config.hosting.rewrites;
+    assert.ok(rewrites.some(r => r.source === '/api/**' && r.function === 'api'), 'missing /api/** rewrite');
+    assert.ok(rewrites.some(r => r.source === '/store-assets/**' && r.function === 'api'), 'missing /store-assets/** rewrite');
+    assert.ok(rewrites.some(r => r.source === '!/functions.js' && r.destination === '/index.html'), 'missing SPA rewrite');
+    assert.ok(rewrites.some(r => r.regex?.includes('%2[FfEe]') && r.function === 'api'), 'missing encoded slash/dot rewrite');
+    assert.ok(rewrites.some(r => r.regex?.includes('%5[Cc]') && r.function === 'api'), 'missing encoded backslash rewrite');
   });
 
   it('keeps the server bundle out of the Hosting upload', () => {
@@ -246,35 +247,54 @@ describe('Hosting emulator /store-assets behavior', async () => {
   /**
    * Path traversal must return 404 and never serve index.html.
    *
-   * Firebase Hosting limitations:
-   * 1. Literal /store-assets/../ is normalized by HTTP before pattern matching
-   * 2. Paths starting with . or .. are not matched by Hosting rewrites/redirects
-   *    (Firebase's dotfile handling treats them specially)
+   * All encoded traversal patterns are caught by regex rewrites that send
+   * them to the api function, which returns 404 JSON. The function middleware
+   * also catches these patterns as a defense-in-depth measure.
    *
    * Blocked patterns (return 404):
-   * - %2F (encoded /) - redirect catches it
-   * - ; (semicolon) - redirect catches it
-   * - %2e%2e (double encoded dot) - function middleware catches it
+   * - %2F (encoded /) - rewrite to function catches it
+   * - ; (semicolon) - rewrite to function catches it
+   * - %5c/%5C (encoded backslash) - rewrite to function catches it
+   * - %2e (encoded dot) variants - rewrite to function catches it
+   * - %2e%2e (both dots encoded) - rewrite to function catches it
    *
-   * NOT blocked (Firebase limitation):
-   * - ..%2e, .%2e, ..%2E, .%2E - dotfile handling prevents rewrite
-   * - ..%5c, ..%5C - dotfile handling prevents rewrite
-   * - ../index.html - HTTP normalizes before matching
+   * NOT blocked (HTTP normalizes before server receives the request):
+   * - ../index.html - HTTP clients normalize this to /index.html
+   * - ../x/../index.html - HTTP clients normalize
+   * - ./../index.html - HTTP clients normalize
+   * - a/../../index.html - HTTP clients normalize
+   *
+   * Uses curl --path-as-is because Node.js fetch may normalize some paths.
    */
   it('path traversal returns 404 and never index.html', { skip: !isAvailable }, async () => {
+    const { execSync } = await import('node:child_process');
+
     const blockedPaths = [
       '/store-assets/..%2Findex.html',
       '/store-assets/..;/x',
+      '/store-assets/..%5cindex.html',
+      '/store-assets/..%5Cindex.html',
+      '/store-assets/..%2e/x',
+      '/store-assets/..%2E/x',
+      '/store-assets/.%2e/x',
+      '/store-assets/.%2E/x',
+      '/store-assets/%2e%2e/index.html',
     ];
 
     for (const path of blockedPaths) {
-      const response = await fetch(`${HOSTING_EMULATOR}${path}`);
-      const body = await response.text();
+      const result = execSync(
+        `curl --path-as-is -s -w '\\n%{http_code}' '${HOSTING_EMULATOR}${path}'`,
+        { encoding: 'utf8' }
+      );
+      const lines = result.trim().split('\n');
+      const statusCode = parseInt(lines[lines.length - 1], 10);
+      const body = lines.slice(0, -1).join('\n');
 
-      assert.equal(response.status, 404, `${path}: expected 404`);
+      assert.equal(statusCode, 404, `${path}: expected 404, got ${statusCode}`);
 
       const isIndexHtml = body.includes('<div id="root">') ||
-                          body.includes('shiekh-directory');
+                          body.includes('shiekh-directory') ||
+                          body.includes('<link rel="icon" type="image/svg+xml"');
       assert.ok(
         !isIndexHtml,
         `${path}: should never return index.html content`
@@ -297,9 +317,18 @@ describe('Hosting emulator /store-assets behavior', async () => {
    * 1. Firebase emulators running with Hosting (5000), Functions (5001),
    *    Firestore (8080), Auth (9099), Storage (9199)
    * 2. STORE_PAGE_ASSETS_BUCKET environment variable set
-   * 3. API_TOKEN_PEPPER set (can be any value like "test" for emulator)
+   * 3. The functions emulator needs a dummy API_TOKEN_PEPPER (can be any
+   *    value of at least 32 characters for emulator testing)
    *
-   * Run with: STORE_PAGE_ASSETS_BUCKET=demo-bucket API_TOKEN_PEPPER=test npm run test:hosting
+   * This test uploads through the Hosting emulator's /api route (not the
+   * standalone API test server) and seeds test data in the emulators the
+   * Hosting emulator uses.
+   *
+   * Run with:
+   *   STORE_PAGE_ASSETS_BUCKET=demo-bucket \
+   *   FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 \
+   *   FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
+   *   npm run test:hosting
    */
   it('served asset has immutable cache and nosniff headers', { skip: !isAvailable }, async () => {
     if (!process.env.STORE_PAGE_ASSETS_BUCKET) {
@@ -309,11 +338,9 @@ describe('Hosting emulator /store-assets behavior', async () => {
       return;
     }
 
-    const { api, API_BASE } = await import('./storePageHttp.js');
-
-    const apiHealthRes = await fetch(`${API_BASE}/api/health`).catch(() => null);
+    const apiHealthRes = await fetch(`${HOSTING_EMULATOR}/api/health`).catch(() => null);
     if (!apiHealthRes || apiHealthRes.status !== 200) {
-      assert.fail('Test API server must be running to upload an asset (start with npm run dev:emulators)');
+      assert.fail('Hosting emulator /api/health not responding - ensure the functions emulator is running');
     }
 
     const sharp = (await import('sharp')).default;
@@ -346,8 +373,12 @@ describe('Hosting emulator /store-assets behavior', async () => {
       updatedAt: new Date().toISOString(),
     });
 
-    const uploadRes = await api(`/api/app/store-page-assets/stores/${storeId}/photo`, 'test-token-admin', {
+    const uploadRes = await fetch(`${HOSTING_EMULATOR}/api/app/store-page-assets/stores/${storeId}/photo`, {
       method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer test-token-admin',
+      },
       body: JSON.stringify({ imageData, expectedVersion: 1 }),
     });
 

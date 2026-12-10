@@ -56,31 +56,30 @@
         ]
       }
     ],
-    "redirects": [
-      {
-        "regex": "/store-assets/.*%2[Ff].*",
-        "destination": "/404.html",
-        "type": 404
-      },
-      {
-        "regex": "/store-assets/.*%5[Cc].*",
-        "destination": "/404.html",
-        "type": 404
-      },
-      {
-        "regex": "/store-assets/.*;.*",
-        "destination": "/404.html",
-        "type": 404
-      },
-      {
-        "regex": "/store-assets/.*%3[Bb].*",
-        "destination": "/404.html",
-        "type": 404
-      }
-    ],
+    "redirects": [],
     "rewrites": [
       {
         "source": "/api/**",
+        "function": "api"
+      },
+      {
+        "regex": "/store-assets/.*%2[FfEe].*",
+        "function": "api"
+      },
+      {
+        "regex": "/store-assets/.*%5[Cc].*",
+        "function": "api"
+      },
+      {
+        "regex": "/store-assets/.*;.*",
+        "function": "api"
+      },
+      {
+        "regex": "/store-assets/.*%3[Bb].*",
+        "function": "api"
+      },
+      {
+        "regex": "/store-assets/\\.\\.[^/].*",
         "function": "api"
       },
       {
@@ -125,6 +124,18 @@
     },
     "firestore": {
       "port": 8080,
+      "host": "127.0.0.1"
+    },
+    "hosting": {
+      "port": 5000,
+      "host": "127.0.0.1"
+    },
+    "functions": {
+      "port": 5001,
+      "host": "127.0.0.1"
+    },
+    "storage": {
+      "port": 9199,
       "host": "127.0.0.1"
     },
     "ui": {

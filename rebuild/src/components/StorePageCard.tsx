@@ -48,6 +48,7 @@ interface StorePageData {
   maxLinks?: number;
   timeZone?: string;
   canUndoLinks?: boolean;
+  canUndoImage?: boolean;
   undoFields?: string[];
   defaultImage: { source: string; label: string };
   photoUrl?: string | null;
@@ -183,6 +184,27 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
       throw new Error(payload.error?.message || 'Failed to remove photo');
     }
     await load();
+  };
+
+  const undoImage = async () => {
+    if (!page) return;
+    setSaving(true);
+    setActionError(null);
+    try {
+      const response = await apiPost(`/api/app/store-page-assets/stores/${locationId}/undo-last-image`, {
+        expectedVersion: page.version,
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        setActionError(payload.error?.message || 'Failed to undo image change');
+        return;
+      }
+      await load();
+    } catch {
+      setActionError('Failed to undo image change');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const confirmVisibility = async () => {
@@ -534,6 +556,16 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
               showUseDefault={!!page.photoUrl}
               defaultLabel="Use company default"
             />
+          )}
+          {privileged && page.canUndoImage && (
+            <button
+              type="button"
+              onClick={() => void undoImage()}
+              disabled={saving}
+              className="py-2 px-4 border border-gray-300 rounded-lg font-medium text-gray-700 hover:bg-gray-50 min-h-[44px] disabled:bg-gray-100 disabled:text-gray-400"
+            >
+              Undo last photo change
+            </button>
           )}
           {saveBarHeight > 0 && (
             <div aria-hidden="true" className="sm:hidden" style={{ height: saveBarHeight }} data-testid="save-bar-spacer" />

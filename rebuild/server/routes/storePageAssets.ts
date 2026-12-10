@@ -638,9 +638,18 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
         const nextVersion = currentVersion + 1;
         const now = new Date().toISOString();
 
+        const lastChange = {
+          fields: ['photoAssetId'],
+          oldValues: { photoAssetId: oldAssetId },
+          newVersion: nextVersion,
+          by: authUser.uid,
+          at: now,
+        };
+
         tx.update(pageRef, {
           photoAssetId: null,
           photoUrl: null,
+          lastChange,
           version: nextVersion,
           updatedAt: now,
           updatedBy: authUser.uid,
@@ -890,6 +899,206 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
     } catch (error) {
       console.error('Cleanup error:', error);
       return errorBody(res, 500, 'cleanup_error', 'Failed to run cleanup');
+    }
+  });
+
+  router.post('/company/undo-last-image', async (req: Request, res: Response) => {
+    try {
+      const authUser = res.locals.authUser as AuthUser | undefined;
+      if (!authUser) return errorBody(res, 401, 'unauthorized', 'Not authenticated');
+      if (authUser.role !== 'Admin') {
+        return errorBody(res, 403, 'forbidden', 'Only an Admin can undo image changes');
+      }
+
+      const expectedVersion = req.body?.expectedVersion;
+      if (typeof expectedVersion !== 'number') {
+        return errorBody(res, 400, 'missing_expected_version', 'expectedVersion is required');
+      }
+
+      const result = await db.runTransaction(async (tx) => {
+        const defaultsRef = db.collection('settings').doc('storePageDefaults');
+        const snap = await tx.get(defaultsRef);
+        const data = snap.data() ?? {};
+        const currentVersion = typeof data.version === 'number' ? data.version : 0;
+
+        if (currentVersion !== expectedVersion) {
+          throw new HttpError(409, 'version_conflict',
+            "Someone else saved first. Reload to see their changes. Copy anything you typed before reloading.");
+        }
+
+        const lastChange = data.lastChange as { fields?: string[]; oldValues?: Record<string, unknown>; newVersion?: number } | undefined;
+        const IMAGE_FIELDS = ['brand.logoAssetId', 'defaultStoreImageAssetId'];
+        if (!lastChange || lastChange.newVersion !== currentVersion || !lastChange.fields?.some(f => IMAGE_FIELDS.includes(f))) {
+          throw new HttpError(409, 'nothing_to_undo', 'There is no recent image change to undo.');
+        }
+
+        const now = new Date().toISOString();
+        const nextVersion = currentVersion + 1;
+        const updates: Record<string, unknown> = {
+          version: nextVersion,
+          updatedAt: now,
+          updatedBy: authUser.uid,
+          lastChange: null,
+        };
+
+        const restoredFields: string[] = [];
+        const auditChanges: { field: string; oldValue: string | null; newValue: string | null }[] = [];
+
+        if (lastChange.fields?.includes('brand.logoAssetId')) {
+          const oldLogoAssetId = lastChange.oldValues?.['brand.logoAssetId'] as string | null;
+          const currentLogoAssetId = data.brand?.logoAssetId ?? null;
+
+          if (currentLogoAssetId && currentLogoAssetId !== oldLogoAssetId) {
+            tx.update(db.collection('storePageAssets').doc(currentLogoAssetId), {
+              status: 'retired',
+              retiredAt: now,
+              retiredBy: authUser.uid,
+            });
+          }
+
+          if (oldLogoAssetId) {
+            tx.update(db.collection('storePageAssets').doc(oldLogoAssetId), {
+              status: 'active',
+              retiredAt: null,
+              retiredBy: null,
+            });
+          }
+
+          updates.brand = { ...(data.brand || {}), logoAssetId: oldLogoAssetId };
+          restoredFields.push('brand.logoAssetId');
+          auditChanges.push({ field: 'brand.logoAssetId', oldValue: currentLogoAssetId, newValue: oldLogoAssetId });
+        }
+
+        if (lastChange.fields?.includes('defaultStoreImageAssetId')) {
+          const oldAssetId = lastChange.oldValues?.defaultStoreImageAssetId as string | null;
+          const currentAssetId = data.defaultStoreImageAssetId ?? null;
+
+          if (currentAssetId && currentAssetId !== oldAssetId) {
+            tx.update(db.collection('storePageAssets').doc(currentAssetId), {
+              status: 'retired',
+              retiredAt: now,
+              retiredBy: authUser.uid,
+            });
+          }
+
+          if (oldAssetId) {
+            tx.update(db.collection('storePageAssets').doc(oldAssetId), {
+              status: 'active',
+              retiredAt: null,
+              retiredBy: null,
+            });
+          }
+
+          const publicUrl = oldAssetId ? `https://directory.shiekh.store/store-assets/${oldAssetId}` : null;
+          updates.defaultStoreImageAssetId = oldAssetId;
+          updates.defaultStoreImageUrl = publicUrl;
+          restoredFields.push('defaultStoreImageAssetId');
+          auditChanges.push({ field: 'defaultStoreImageAssetId', oldValue: currentAssetId, newValue: oldAssetId });
+        }
+
+        tx.set(defaultsRef, { ...data, ...updates }, { merge: true });
+
+        const auditRef = db.collection('auditLog').doc();
+        const entry = auditEntry(authUser, 'defaults', 'Company images (undo)', 'update', auditChanges, currentVersion, nextVersion);
+        tx.set(auditRef, { ...entry, id: auditRef.id });
+
+        return { version: nextVersion, restoredFields };
+      });
+
+      return res.json({ data: result });
+    } catch (error) {
+      if (error instanceof HttpError) {
+        return errorBody(res, error.status, error.code, error.message);
+      }
+      console.error('Undo company image error:', error);
+      return errorBody(res, 500, 'undo_error', 'Failed to undo the image change');
+    }
+  });
+
+  router.post('/stores/:locationId/undo-last-image', async (req: Request, res: Response) => {
+    try {
+      const authUser = res.locals.authUser as AuthUser | undefined;
+      if (!authUser) return errorBody(res, 401, 'unauthorized', 'Not authenticated');
+      if (authUser.role !== 'Admin' && authUser.role !== 'Steward') {
+        return errorBody(res, 403, 'forbidden', 'Only an Admin or Steward can undo image changes');
+      }
+
+      const { locationId } = req.params;
+      const expectedVersion = req.body?.expectedVersion;
+      if (typeof expectedVersion !== 'number') {
+        return errorBody(res, 400, 'missing_expected_version', 'expectedVersion is required');
+      }
+
+      const result = await db.runTransaction(async (tx) => {
+        const pageRef = db.collection('storePages').doc(locationId);
+        const pageSnap = await tx.get(pageRef);
+        if (!pageSnap.exists) {
+          throw new HttpError(404, 'not_found', 'Store page not found');
+        }
+
+        const pageData = pageSnap.data()!;
+        const currentVersion = typeof pageData.version === 'number' ? pageData.version : 0;
+
+        if (currentVersion !== expectedVersion) {
+          throw new HttpError(409, 'version_conflict',
+            "Someone else saved first. Reload to see their changes. Copy anything you typed before reloading.");
+        }
+
+        const lastChange = pageData.lastChange as { fields?: string[]; oldValues?: Record<string, unknown>; newVersion?: number } | undefined;
+        if (!lastChange || lastChange.newVersion !== currentVersion || !lastChange.fields?.includes('photoAssetId')) {
+          throw new HttpError(409, 'nothing_to_undo', 'There is no recent image change to undo.');
+        }
+
+        const now = new Date().toISOString();
+        const nextVersion = currentVersion + 1;
+        const oldPhotoAssetId = lastChange.oldValues?.photoAssetId as string | null;
+        const currentPhotoAssetId = pageData.photoAssetId ?? null;
+
+        if (currentPhotoAssetId && currentPhotoAssetId !== oldPhotoAssetId) {
+          tx.update(db.collection('storePageAssets').doc(currentPhotoAssetId), {
+            status: 'retired',
+            retiredAt: now,
+            retiredBy: authUser.uid,
+          });
+        }
+
+        if (oldPhotoAssetId) {
+          tx.update(db.collection('storePageAssets').doc(oldPhotoAssetId), {
+            status: 'active',
+            retiredAt: null,
+            retiredBy: null,
+          });
+        }
+
+        const publicUrl = oldPhotoAssetId ? `https://directory.shiekh.store/store-assets/${oldPhotoAssetId}` : null;
+        tx.update(pageRef, {
+          photoAssetId: oldPhotoAssetId,
+          photoUrl: publicUrl,
+          lastChange: null,
+          version: nextVersion,
+          updatedAt: now,
+          updatedBy: authUser.uid,
+        });
+
+        const locationSnap = await db.collection('locations').doc(locationId).get();
+        const storeNumber = locationSnap.data()?.storeNumber ?? locationId;
+
+        const auditRef = db.collection('auditLog').doc();
+        const entry = auditEntry(authUser, locationId, `Store ${storeNumber} photo (undo)`, 'update', [
+          { field: 'photoAssetId', oldValue: currentPhotoAssetId, newValue: oldPhotoAssetId },
+        ], currentVersion, nextVersion);
+        tx.set(auditRef, { ...entry, id: auditRef.id });
+
+        return { version: nextVersion, restoredPhotoAssetId: oldPhotoAssetId };
+      });
+
+      return res.json({ data: result });
+    } catch (error) {
+      if (error instanceof HttpError) {
+        return errorBody(res, error.status, error.code, error.message);
+      }
+      console.error('Undo store photo error:', error);
+      return errorBody(res, 500, 'undo_error', 'Failed to undo the photo change');
     }
   });
 

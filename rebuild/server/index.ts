@@ -99,6 +99,10 @@ app.get('/store-assets/:assetId', async (req: Request, res: Response) => {
   }
 });
 
+app.all('/store-assets/*', (_req: Request, res: Response) => {
+  res.status(404).json({ error: { code: 'not_found', message: 'Asset not found' } });
+});
+
 app.get('/api/health', (_req: Request, res: Response) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });

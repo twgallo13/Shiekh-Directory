@@ -13,7 +13,7 @@ import {
   savedCompanyTileUrl,
   validateCompanyUrl,
   validateHoursException,
-  readDefaultStoreImageUrl,
+  readSavedDefaultStoreImageUrl,
   readFindStoreUrl,
   validateReviewUrl,
   validateWebsiteUrl,
@@ -276,7 +276,7 @@ async function loadDefaults(db: Firestore): Promise<FeedDefaults> {
   if (!snap.exists) return { tiles: [], links: {}, linkGridMax, customerService, company };
   const links: Record<string, string> = {};
   const findStoreUrl = savedPublicUrl(data?.findStoreUrl, readFindStoreUrl);
-  const legacyDefaultStoreImageUrl = savedPublicUrl(data?.defaultStoreImageUrl, readDefaultStoreImageUrl);
+  const legacyDefaultStoreImageUrl = savedPublicUrl(data?.defaultStoreImageUrl, readSavedDefaultStoreImageUrl);
   if (findStoreUrl) links.findStoreUrl = findStoreUrl;
 
   const result: FeedDefaults = { tiles: companyTiles(data?.tiles), links, linkGridMax, customerService, company };

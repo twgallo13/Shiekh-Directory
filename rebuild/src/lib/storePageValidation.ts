@@ -152,6 +152,10 @@ export function readFindStoreUrl(raw: unknown): UrlFieldUpdate {
 const UPLOADED_ASSET_PATH = /^\/store-assets\/[a-f0-9]{32}$/;
 
 export function readDefaultStoreImageUrl(raw: unknown): UrlFieldUpdate {
+  return readAllowlistedUrl(raw, DEFAULT_IMAGE_HOSTS, 'Use an https link on qr.shiekh.store.');
+}
+
+export function readSavedDefaultStoreImageUrl(raw: unknown): UrlFieldUpdate {
   if (raw === undefined) return { action: 'keep' };
   if (raw === null || raw === '') return { action: 'clear' };
   if (typeof raw !== 'string') return { action: 'invalid', message: 'Enter a link.' };

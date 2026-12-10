@@ -19,6 +19,7 @@ interface DefaultsPayload {
   linkGridMax?: number;
   customerService?: CustomerService;
   canUndoSettings?: boolean;
+  canUndoImage?: boolean;
   undoFields?: string[];
   defaultImage: { source: string; label: string };
   logoUrl?: string | null;
@@ -86,6 +87,26 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
       throw new Error(payload.error?.message || 'Failed to upload default image');
     }
     await load();
+  };
+
+  const undoImage = async () => {
+    if (!defaults) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const response = await apiPost('/api/app/store-page-assets/company/undo-last-image', {
+        expectedVersion: defaults.version,
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error?.message || 'Failed to undo image change');
+      }
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to undo image change');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const load = useCallback(async () => {
@@ -229,6 +250,16 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
           maxSizeMb={5}
           disabled={saving}
         />
+        {defaults.canUndoImage && (
+          <button
+            type="button"
+            onClick={() => void undoImage()}
+            disabled={saving}
+            className="py-2 px-4 border border-gray-300 rounded-lg font-medium text-gray-700 hover:bg-gray-50 min-h-[44px] disabled:bg-gray-100 disabled:text-gray-400"
+          >
+            Undo last image change
+          </button>
+        )}
         <div className="border border-gray-200 rounded-lg p-3 space-y-2">
           <label className="block text-sm text-gray-700" htmlFor="find-store-url">Find-a-store page URL</label>
           <input

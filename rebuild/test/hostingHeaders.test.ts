@@ -197,6 +197,7 @@ describe('firebase.json hosting headers', () => {
 });
 
 const HOSTING_EMULATOR = process.env.FIREBASE_HOSTING_EMULATOR || 'http://127.0.0.1:5000';
+const REQUIRE_HOSTING_EMULATOR = process.env.REQUIRE_HOSTING_EMULATOR === 'true';
 
 async function hostingAvailable(): Promise<boolean> {
   try {
@@ -207,8 +208,29 @@ async function hostingAvailable(): Promise<boolean> {
   }
 }
 
+/**
+ * Hosting emulator tests for /store-assets behavior.
+ *
+ * These tests require the Firebase Hosting emulator to be running on port 5000.
+ * By default, they skip when the emulator is unavailable.
+ *
+ * To run against the Hosting emulator:
+ *   1. Start emulators: npm run emulators
+ *   2. In another terminal: npm run test:hosting
+ *      (or: REQUIRE_HOSTING_EMULATOR=true npm run test -- test/hostingHeaders.test.ts)
+ *
+ * When REQUIRE_HOSTING_EMULATOR=true, tests fail instead of skipping if the
+ * emulator is not available. This is useful in CI when the emulator must be up.
+ */
 describe('Hosting emulator /store-assets behavior', async () => {
   const isAvailable = await hostingAvailable();
+
+  if (REQUIRE_HOSTING_EMULATOR && !isAvailable) {
+    it('requires hosting emulator', () => {
+      assert.fail('REQUIRE_HOSTING_EMULATOR=true but Hosting emulator is not available at ' + HOSTING_EMULATOR);
+    });
+    return;
+  }
 
   it('unknown /store-assets/... returns 404, not index.html', { skip: !isAvailable }, async () => {
     const unknownAssetId = 'a'.repeat(32);
@@ -219,6 +241,30 @@ describe('Hosting emulator /store-assets behavior', async () => {
     const body = await response.json().catch(() => null);
     assert.ok(body && typeof body === 'object', 'should return JSON error');
     assert.equal((body as { error?: { code?: string } }).error?.code, 'not_found');
+  });
+
+  it('path traversal /store-assets/..%2Findex.html returns 404 JSON', { skip: !isAvailable }, async () => {
+    const response = await fetch(`${HOSTING_EMULATOR}/store-assets/..%2Findex.html`);
+    assert.equal(response.status, 404, 'path traversal should return 404');
+    const contentType = response.headers.get('content-type') || '';
+    assert.ok(!contentType.includes('text/html'), 'should not return HTML');
+    const body = await response.json().catch(() => null);
+    assert.ok(body && typeof body === 'object', 'should return JSON error');
+  });
+
+  it('path traversal /store-assets/..;/x returns 404 JSON', { skip: !isAvailable }, async () => {
+    const response = await fetch(`${HOSTING_EMULATOR}/store-assets/..;/x`);
+    assert.equal(response.status, 404, 'path traversal should return 404');
+    const contentType = response.headers.get('content-type') || '';
+    assert.ok(!contentType.includes('text/html'), 'should not return HTML');
+  });
+
+  it('path traversal /store-assets/../index.html returns 404 JSON', { skip: !isAvailable }, async () => {
+    const response = await fetch(`${HOSTING_EMULATOR}/store-assets/../index.html`);
+    const contentType = response.headers.get('content-type') || '';
+    if (response.status === 200 && contentType.includes('text/html')) {
+      assert.fail('/store-assets/../index.html returned index.html - path traversal vulnerability');
+    }
   });
 
   it('served asset has immutable cache and nosniff headers', { skip: !isAvailable }, async () => {

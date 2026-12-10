@@ -17,6 +17,7 @@
     "lint": "tsc --noEmit && eslint src server --max-warnings 0",
     "test": "node --import tsx --test $(ls test/*.test.ts | grep -v -E '/(storePages|storePageLinksApi|storePageStewardApi|publicProfile)\\.test\\.ts$') && npm run test:shared-settings && vitest run test/*.test.tsx",
     "test:shared-settings": "node --import tsx --test --test-concurrency=1 test/storePages.test.ts test/storePageLinksApi.test.ts test/storePageStewardApi.test.ts test/publicProfile.test.ts",
+    "test:hosting": "REQUIRE_HOSTING_EMULATOR=true node --import tsx --test test/hostingHeaders.test.ts",
     "start": "node dist/server.js",
     "seed": "tsx scripts/seedEmulator.ts",
     "seed:users": "tsx server/seedUsers.ts",

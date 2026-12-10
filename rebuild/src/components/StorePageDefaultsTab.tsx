@@ -224,7 +224,7 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
         />
         <ImageUpload
           label="Default store image"
-          currentUrl={defaults.defaultStoreImageAssetUrl || null}
+          currentUrl={defaults.defaultStoreImageAssetUrl || defaults.defaultStoreImageUrl || null}
           onUpload={uploadDefaultImage}
           maxSizeMb={5}
           disabled={saving}

@@ -31,7 +31,7 @@ import {
 } from '../../src/lib/storePageLinks';
 import { companyDefaults } from '../storePage/linkRoutes';
 import { EMPTY_STORE_PAGE_TILES } from '../../src/constants/storePage';
-import { getActiveLogoUrl, getActivePhotoUrl } from './storePageAssets';
+import { getActiveLogoUrl, getActivePhotoUrl, getActiveDefaultStoreImageUrl } from './storePageAssets';
 
 const DAYS: DayOfWeek[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 
@@ -276,16 +276,22 @@ async function loadDefaults(db: Firestore): Promise<FeedDefaults> {
   if (!snap.exists) return { tiles: [], links: {}, linkGridMax, customerService, company };
   const links: Record<string, string> = {};
   const findStoreUrl = savedPublicUrl(data?.findStoreUrl, readFindStoreUrl);
-  const defaultStoreImageUrl = savedPublicUrl(data?.defaultStoreImageUrl, readDefaultStoreImageUrl);
+  const legacyDefaultStoreImageUrl = savedPublicUrl(data?.defaultStoreImageUrl, readDefaultStoreImageUrl);
   if (findStoreUrl) links.findStoreUrl = findStoreUrl;
-  if (defaultStoreImageUrl) links.defaultStoreImageUrl = defaultStoreImageUrl;
 
   const result: FeedDefaults = { tiles: companyTiles(data?.tiles), links, linkGridMax, customerService, company };
 
-  const activeLogoUrl = await getActiveLogoUrl(db);
+  const [activeLogoUrl, activeDefaultStoreImageUrl] = await Promise.all([
+    getActiveLogoUrl(db),
+    getActiveDefaultStoreImageUrl(db),
+  ]);
+
   if (activeLogoUrl) {
     result.brand = { logoUrl: activeLogoUrl };
   }
+
+  const defaultStoreImageUrl = activeDefaultStoreImageUrl || legacyDefaultStoreImageUrl;
+  if (defaultStoreImageUrl) result.links.defaultStoreImageUrl = defaultStoreImageUrl;
 
   return result;
 }

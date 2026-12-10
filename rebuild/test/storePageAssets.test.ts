@@ -367,14 +367,6 @@ describe('end-to-end image upload', { skip: !process.env.STORE_PAGE_ASSETS_BUCKE
       body: JSON.stringify({ imageData, expectedVersion: 1 }),
     });
 
-    if (uploadResponse.status === 500) {
-      const body = await uploadResponse.json() as { error?: { code?: string } };
-      if (body.error?.code === 'storage_not_configured') {
-        assert.ok(true, 'skipping: storage not configured');
-        return;
-      }
-    }
-
     assert.equal(uploadResponse.status, 200, 'upload should succeed');
     const uploadBody = await uploadResponse.json() as { data?: { assetId?: string } };
     assert.ok(uploadBody.data?.assetId, 'should return asset ID');
@@ -389,7 +381,7 @@ describe('end-to-end image upload', { skip: !process.env.STORE_PAGE_ASSETS_BUCKE
     const db = getTestDb();
     const pageDoc = await db.collection('storePages').doc(storeId).get();
     const currentVersion = pageDoc.data()?.version || 1;
-    const oldPhotoId = pageDoc.data()?.photoId;
+    const oldPhotoId = pageDoc.data()?.photoAssetId;
 
     const minimalPng = await createMinimalPng();
     const imageData = minimalPng.toString('base64');
@@ -398,14 +390,6 @@ describe('end-to-end image upload', { skip: !process.env.STORE_PAGE_ASSETS_BUCKE
       method: 'POST',
       body: JSON.stringify({ imageData, expectedVersion: currentVersion }),
     });
-
-    if (uploadResponse.status === 500) {
-      const body = await uploadResponse.json() as { error?: { code?: string } };
-      if (body.error?.code === 'storage_not_configured') {
-        assert.ok(true, 'skipping: storage not configured');
-        return;
-      }
-    }
 
     assert.equal(uploadResponse.status, 200);
     const body = await uploadResponse.json() as { data?: { assetId?: string } };
@@ -432,5 +416,93 @@ describe('end-to-end image upload', { skip: !process.env.STORE_PAGE_ASSETS_BUCKE
     assert.equal(uploadResponse.status, 400);
     const body = await uploadResponse.json() as { error?: { code?: string } };
     assert.equal(body.error?.code, 'invalid_image');
+  });
+
+  it('undo restores the pointer to the old asset', async () => {
+    const db = getTestDb();
+
+    const pageDoc1 = await db.collection('storePages').doc(storeId).get();
+    const version1 = pageDoc1.data()?.version || 1;
+    const firstAssetId = pageDoc1.data()?.photoAssetId;
+    assert.ok(firstAssetId, 'should have a photo from previous test');
+
+    const minimalPng = await createMinimalPng();
+    const imageData = minimalPng.toString('base64');
+
+    const uploadResponse = await api(`/api/app/store-page-assets/stores/${storeId}/photo`, 'test-token-admin', {
+      method: 'POST',
+      body: JSON.stringify({ imageData, expectedVersion: version1 }),
+    });
+    assert.equal(uploadResponse.status, 200);
+    const uploadBody = await uploadResponse.json() as { data?: { assetId?: string; version?: number } };
+    const secondAssetId = uploadBody.data?.assetId;
+    assert.ok(secondAssetId);
+    assert.notEqual(secondAssetId, firstAssetId);
+
+    const undoResponse = await api(`/api/app/store-page-assets/undo/${firstAssetId}`, 'test-token-admin', {
+      method: 'POST',
+      body: JSON.stringify({ expectedVersion: uploadBody.data?.version }),
+    });
+    assert.equal(undoResponse.status, 200);
+
+    const pageDoc2 = await db.collection('storePages').doc(storeId).get();
+    assert.equal(pageDoc2.data()?.photoAssetId, firstAssetId, 'should restore old asset pointer');
+
+    const firstAssetDoc = await db.collection('storePageAssets').doc(firstAssetId).get();
+    assert.equal(firstAssetDoc.data()?.status, 'active', 'old asset should be active again');
+  });
+
+  it('admin reload returns logoUrl after upload', async () => {
+    const db = getTestDb();
+    const defaultsSnap = await db.collection('settings').doc('storePageDefaults').get();
+    const version = defaultsSnap.data()?.version || 0;
+
+    const minimalPng = await createMinimalPng();
+    const imageData = minimalPng.toString('base64');
+
+    const uploadResponse = await api('/api/app/store-page-assets/company/logo', 'test-token-admin', {
+      method: 'POST',
+      body: JSON.stringify({ imageData, expectedVersion: version }),
+    });
+    assert.equal(uploadResponse.status, 200);
+    const uploadBody = await uploadResponse.json() as { data?: { assetId?: string } };
+    assert.ok(uploadBody.data?.assetId);
+
+    const reloadResponse = await api('/api/app/admin/store-page-defaults', 'test-token-admin');
+    assert.equal(reloadResponse.status, 200);
+    const reloadBody = await reloadResponse.json() as { data?: { logoUrl?: string } };
+    assert.ok(reloadBody.data?.logoUrl, 'logoUrl should be present');
+    assert.ok(reloadBody.data.logoUrl.includes(uploadBody.data.assetId!), 'logoUrl should contain asset ID');
+  });
+
+  it('admin reload returns defaultStoreImageAssetUrl after upload', async () => {
+    const db = getTestDb();
+    const defaultsSnap = await db.collection('settings').doc('storePageDefaults').get();
+    const version = defaultsSnap.data()?.version || 0;
+
+    const minimalPng = await createMinimalPng();
+    const imageData = minimalPng.toString('base64');
+
+    const uploadResponse = await api('/api/app/store-page-assets/company/default-image', 'test-token-admin', {
+      method: 'POST',
+      body: JSON.stringify({ imageData, expectedVersion: version }),
+    });
+    assert.equal(uploadResponse.status, 200);
+    const uploadBody = await uploadResponse.json() as { data?: { assetId?: string } };
+    assert.ok(uploadBody.data?.assetId);
+
+    const reloadResponse = await api('/api/app/admin/store-page-defaults', 'test-token-admin');
+    assert.equal(reloadResponse.status, 200);
+    const reloadBody = await reloadResponse.json() as { data?: { defaultStoreImageAssetUrl?: string } };
+    assert.ok(reloadBody.data?.defaultStoreImageAssetUrl, 'defaultStoreImageAssetUrl should be present');
+    assert.ok(reloadBody.data.defaultStoreImageAssetUrl.includes(uploadBody.data.assetId!), 'URL should contain asset ID');
+  });
+
+  it('feed publishes uploaded default image', async () => {
+    const feedResponse = await api('/api/public-profile/v1/stores', 'test-api-token-public-profile');
+    assert.equal(feedResponse.status, 200);
+    const feedBody = await feedResponse.json() as { defaultStoreImageUrl?: string };
+    assert.ok(feedBody.defaultStoreImageUrl, 'feed should include defaultStoreImageUrl');
+    assert.ok(feedBody.defaultStoreImageUrl.includes('directory.shiekh.store/store-assets/'), 'should be an uploaded asset URL');
   });
 });

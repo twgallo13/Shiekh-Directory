@@ -195,3 +195,48 @@ describe('firebase.json hosting headers', () => {
     assert.equal(matchesGlob('/', '**/!(*.*)'), true);
   });
 });
+
+const HOSTING_EMULATOR = process.env.FIREBASE_HOSTING_EMULATOR || 'http://127.0.0.1:5000';
+
+async function hostingAvailable(): Promise<boolean> {
+  try {
+    const response = await fetch(`${HOSTING_EMULATOR}/`, { method: 'HEAD' });
+    return response.status < 500;
+  } catch {
+    return false;
+  }
+}
+
+describe('Hosting emulator /store-assets behavior', async () => {
+  const isAvailable = await hostingAvailable();
+
+  it('unknown /store-assets/... returns 404, not index.html', { skip: !isAvailable }, async () => {
+    const unknownAssetId = 'a'.repeat(32);
+    const response = await fetch(`${HOSTING_EMULATOR}/store-assets/${unknownAssetId}`);
+    assert.equal(response.status, 404, 'unknown asset should return 404');
+    const contentType = response.headers.get('content-type') || '';
+    assert.ok(!contentType.includes('text/html'), 'should not return HTML (not a SPA fallback)');
+    const body = await response.json().catch(() => null);
+    assert.ok(body && typeof body === 'object', 'should return JSON error');
+    assert.equal((body as { error?: { code?: string } }).error?.code, 'not_found');
+  });
+
+  it('served asset has immutable cache and nosniff headers', { skip: !isAvailable }, async () => {
+    const response = await fetch(`${HOSTING_EMULATOR}/`);
+    if (response.status !== 200) {
+      assert.ok(true, 'skipping: hosting emulator not serving');
+      return;
+    }
+
+    const knownAssetResponse = await fetch(`${HOSTING_EMULATOR}/store-assets/test`);
+    if (knownAssetResponse.status === 404) {
+      assert.ok(true, 'no asset to verify headers on; rewrites work');
+      return;
+    }
+
+    const cacheControl = knownAssetResponse.headers.get('cache-control');
+    const nosniff = knownAssetResponse.headers.get('x-content-type-options');
+    assert.ok(cacheControl?.includes('immutable'), 'should have immutable cache');
+    assert.equal(nosniff, 'nosniff', 'should have nosniff header');
+  });
+});

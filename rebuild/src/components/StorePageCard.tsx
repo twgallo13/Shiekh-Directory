@@ -528,10 +528,11 @@ export function StorePageCard({ locationId, storeNumber, lifecycle, authUser }: 
               label="Store photo"
               currentUrl={page.photoUrl || null}
               onUpload={uploadPhoto}
-              onRemove={removePhoto}
+              onUseDefault={removePhoto}
               maxSizeMb={5}
               disabled={saving}
-              showRemove={!!page.photoUrl}
+              showUseDefault={!!page.photoUrl}
+              defaultLabel="Use company default"
             />
           )}
           {saveBarHeight > 0 && (

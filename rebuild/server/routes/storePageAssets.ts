@@ -250,59 +250,6 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
       const now = new Date().toISOString();
       const publicUrl = `https://directory.shiekh.store/store-assets/${assetId}`;
 
-      const result = await db.runTransaction(async (tx) => {
-        const defaultsRef = db.collection('settings').doc('storePageDefaults');
-        const snap = await tx.get(defaultsRef);
-        const data = snap.data() ?? {};
-        const currentVersion = typeof data.version === 'number' ? data.version : 0;
-
-        if (currentVersion !== expectedVersion) {
-          throw new HttpError(409, 'version_conflict',
-            "Someone else saved first. Reload to see their changes. Copy anything you typed before reloading.");
-        }
-
-        const oldLogoAssetId = data.brand?.logoAssetId ?? null;
-        const nextVersion = currentVersion + 1;
-
-        const assetDoc: AssetDoc = {
-          kind: 'logo',
-          locationId: null,
-          storagePath,
-          bytes: output.length,
-          sha256: hash,
-          contentType,
-          status: 'active',
-          uploadedBy: authUser.uid,
-          createdAt: now,
-        };
-        tx.set(db.collection('storePageAssets').doc(assetId), assetDoc);
-
-        if (oldLogoAssetId) {
-          tx.update(db.collection('storePageAssets').doc(oldLogoAssetId), {
-            status: 'retired',
-            retiredAt: now,
-            retiredBy: authUser.uid,
-          });
-        }
-
-        const brand = { ...(data.brand || {}), logoAssetId: assetId };
-        tx.set(defaultsRef, {
-          ...data,
-          brand,
-          version: nextVersion,
-          updatedAt: now,
-          updatedBy: authUser.uid,
-        }, { merge: true });
-
-        const auditRef = db.collection('auditLog').doc();
-        const entry = auditEntry(authUser, 'defaults', 'Company logo', 'update', [
-          { field: 'brand.logoAssetId', oldValue: oldLogoAssetId, newValue: assetId },
-        ], currentVersion, nextVersion);
-        tx.set(auditRef, { ...entry, id: auditRef.id });
-
-        return { assetId, publicUrl, version: nextVersion, oldLogoAssetId };
-      });
-
       const storage = getStorageClient();
       const bucket = storage.bucket(BUCKET_NAME!);
       const file = bucket.file(storagePath);
@@ -313,6 +260,77 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
           contentDisposition: 'inline',
         },
       });
+
+      let result;
+      try {
+        result = await db.runTransaction(async (tx) => {
+          const defaultsRef = db.collection('settings').doc('storePageDefaults');
+          const snap = await tx.get(defaultsRef);
+          const data = snap.data() ?? {};
+          const currentVersion = typeof data.version === 'number' ? data.version : 0;
+
+          if (currentVersion !== expectedVersion) {
+            throw new HttpError(409, 'version_conflict',
+              "Someone else saved first. Reload to see their changes. Copy anything you typed before reloading.");
+          }
+
+          const oldLogoAssetId = data.brand?.logoAssetId ?? null;
+          const nextVersion = currentVersion + 1;
+
+          const assetDoc: AssetDoc = {
+            kind: 'logo',
+            locationId: null,
+            storagePath,
+            bytes: output.length,
+            sha256: hash,
+            contentType,
+            status: 'active',
+            uploadedBy: authUser.uid,
+            createdAt: now,
+          };
+          tx.set(db.collection('storePageAssets').doc(assetId), assetDoc);
+
+          if (oldLogoAssetId) {
+            tx.update(db.collection('storePageAssets').doc(oldLogoAssetId), {
+              status: 'retired',
+              retiredAt: now,
+              retiredBy: authUser.uid,
+            });
+          }
+
+          const brand = { ...(data.brand || {}), logoAssetId: assetId };
+          const lastChange = {
+            fields: ['brand.logoAssetId'],
+            oldValues: { 'brand.logoAssetId': oldLogoAssetId },
+            newVersion: nextVersion,
+            by: authUser.uid,
+            at: now,
+          };
+          tx.set(defaultsRef, {
+            ...data,
+            brand,
+            lastChange,
+            version: nextVersion,
+            updatedAt: now,
+            updatedBy: authUser.uid,
+          }, { merge: true });
+
+          const auditRef = db.collection('auditLog').doc();
+          const entry = auditEntry(authUser, 'defaults', 'Company logo', 'update', [
+            { field: 'brand.logoAssetId', oldValue: oldLogoAssetId, newValue: assetId },
+          ], currentVersion, nextVersion);
+          tx.set(auditRef, { ...entry, id: auditRef.id });
+
+          return { assetId, publicUrl, version: nextVersion, oldLogoAssetId };
+        });
+      } catch (txError) {
+        try {
+          await file.delete();
+        } catch (deleteError) {
+          console.error('Failed to delete orphaned file after transaction failure:', deleteError);
+        }
+        throw txError;
+      }
 
       return res.json({ data: result });
     } catch (error) {
@@ -350,59 +368,6 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
       const now = new Date().toISOString();
       const publicUrl = `https://directory.shiekh.store/store-assets/${assetId}`;
 
-      const result = await db.runTransaction(async (tx) => {
-        const defaultsRef = db.collection('settings').doc('storePageDefaults');
-        const snap = await tx.get(defaultsRef);
-        const data = snap.data() ?? {};
-        const currentVersion = typeof data.version === 'number' ? data.version : 0;
-
-        if (currentVersion !== expectedVersion) {
-          throw new HttpError(409, 'version_conflict',
-            "Someone else saved first. Reload to see their changes. Copy anything you typed before reloading.");
-        }
-
-        const oldAssetId = data.defaultStoreImageAssetId ?? null;
-        const nextVersion = currentVersion + 1;
-
-        const assetDoc: AssetDoc = {
-          kind: 'defaultStoreImage',
-          locationId: null,
-          storagePath,
-          bytes: output.length,
-          sha256: hash,
-          contentType,
-          status: 'active',
-          uploadedBy: authUser.uid,
-          createdAt: now,
-        };
-        tx.set(db.collection('storePageAssets').doc(assetId), assetDoc);
-
-        if (oldAssetId) {
-          tx.update(db.collection('storePageAssets').doc(oldAssetId), {
-            status: 'retired',
-            retiredAt: now,
-            retiredBy: authUser.uid,
-          });
-        }
-
-        tx.set(defaultsRef, {
-          ...data,
-          defaultStoreImageAssetId: assetId,
-          defaultStoreImageUrl: publicUrl,
-          version: nextVersion,
-          updatedAt: now,
-          updatedBy: authUser.uid,
-        }, { merge: true });
-
-        const auditRef = db.collection('auditLog').doc();
-        const entry = auditEntry(authUser, 'defaults', 'Default store image', 'update', [
-          { field: 'defaultStoreImageAssetId', oldValue: oldAssetId, newValue: assetId },
-        ], currentVersion, nextVersion);
-        tx.set(auditRef, { ...entry, id: auditRef.id });
-
-        return { assetId, publicUrl, version: nextVersion, oldAssetId };
-      });
-
       const storage = getStorageClient();
       const bucket = storage.bucket(BUCKET_NAME!);
       const file = bucket.file(storagePath);
@@ -413,6 +378,77 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
           contentDisposition: 'inline',
         },
       });
+
+      let result;
+      try {
+        result = await db.runTransaction(async (tx) => {
+          const defaultsRef = db.collection('settings').doc('storePageDefaults');
+          const snap = await tx.get(defaultsRef);
+          const data = snap.data() ?? {};
+          const currentVersion = typeof data.version === 'number' ? data.version : 0;
+
+          if (currentVersion !== expectedVersion) {
+            throw new HttpError(409, 'version_conflict',
+              "Someone else saved first. Reload to see their changes. Copy anything you typed before reloading.");
+          }
+
+          const oldAssetId = data.defaultStoreImageAssetId ?? null;
+          const nextVersion = currentVersion + 1;
+
+          const assetDoc: AssetDoc = {
+            kind: 'defaultStoreImage',
+            locationId: null,
+            storagePath,
+            bytes: output.length,
+            sha256: hash,
+            contentType,
+            status: 'active',
+            uploadedBy: authUser.uid,
+            createdAt: now,
+          };
+          tx.set(db.collection('storePageAssets').doc(assetId), assetDoc);
+
+          if (oldAssetId) {
+            tx.update(db.collection('storePageAssets').doc(oldAssetId), {
+              status: 'retired',
+              retiredAt: now,
+              retiredBy: authUser.uid,
+            });
+          }
+
+          const lastChange = {
+            fields: ['defaultStoreImageAssetId'],
+            oldValues: { defaultStoreImageAssetId: oldAssetId },
+            newVersion: nextVersion,
+            by: authUser.uid,
+            at: now,
+          };
+          tx.set(defaultsRef, {
+            ...data,
+            defaultStoreImageAssetId: assetId,
+            defaultStoreImageUrl: publicUrl,
+            lastChange,
+            version: nextVersion,
+            updatedAt: now,
+            updatedBy: authUser.uid,
+          }, { merge: true });
+
+          const auditRef = db.collection('auditLog').doc();
+          const entry = auditEntry(authUser, 'defaults', 'Default store image', 'update', [
+            { field: 'defaultStoreImageAssetId', oldValue: oldAssetId, newValue: assetId },
+          ], currentVersion, nextVersion);
+          tx.set(auditRef, { ...entry, id: auditRef.id });
+
+          return { assetId, publicUrl, version: nextVersion, oldAssetId };
+        });
+      } catch (txError) {
+        try {
+          await file.delete();
+        } catch (deleteError) {
+          console.error('Failed to delete orphaned file after transaction failure:', deleteError);
+        }
+        throw txError;
+      }
 
       return res.json({ data: result });
     } catch (error) {
@@ -457,74 +493,6 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
       const now = new Date().toISOString();
       const publicUrl = `https://directory.shiekh.store/store-assets/${assetId}`;
 
-      const result = await db.runTransaction(async (tx) => {
-        const pageRef = db.collection('storePages').doc(locationId);
-        const pageSnap = await tx.get(pageRef);
-        const pageData = pageSnap.data() ?? {};
-        const currentVersion = typeof pageData.version === 'number' ? pageData.version : 0;
-
-        if (currentVersion !== expectedVersion) {
-          throw new HttpError(409, 'version_conflict',
-            "Someone else saved first. Reload to see their changes. Copy anything you typed before reloading.");
-        }
-
-        const oldAssetId = pageData.photoAssetId ?? null;
-        const nextVersion = currentVersion + 1;
-
-        const assetDoc: AssetDoc = {
-          kind: 'storePhoto',
-          locationId,
-          storagePath,
-          bytes: output.length,
-          sha256: hash,
-          contentType,
-          status: 'active',
-          uploadedBy: authUser.uid,
-          createdAt: now,
-        };
-        tx.set(db.collection('storePageAssets').doc(assetId), assetDoc);
-
-        if (oldAssetId) {
-          tx.update(db.collection('storePageAssets').doc(oldAssetId), {
-            status: 'retired',
-            retiredAt: now,
-            retiredBy: authUser.uid,
-          });
-        }
-
-        if (!pageSnap.exists) {
-          tx.create(pageRef, {
-            reviewUrl: null,
-            websiteUrl: null,
-            magentoStoreId: null,
-            pageEnabled: false,
-            photoAssetId: assetId,
-            photoUrl: publicUrl,
-            version: nextVersion,
-            createdAt: now,
-            updatedAt: now,
-            updatedBy: authUser.uid,
-          });
-        } else {
-          tx.update(pageRef, {
-            photoAssetId: assetId,
-            photoUrl: publicUrl,
-            version: nextVersion,
-            updatedAt: now,
-            updatedBy: authUser.uid,
-          });
-        }
-
-        const storeNumber = location?.storeNumber ?? locationId;
-        const auditRef = db.collection('auditLog').doc();
-        const entry = auditEntry(authUser, locationId, `Store ${storeNumber} photo`, 'update', [
-          { field: 'photoAssetId', oldValue: oldAssetId, newValue: assetId },
-        ], currentVersion, nextVersion);
-        tx.set(auditRef, { ...entry, id: auditRef.id });
-
-        return { assetId, publicUrl, version: nextVersion, oldAssetId };
-      });
-
       const storage = getStorageClient();
       const bucket = storage.bucket(BUCKET_NAME!);
       const file = bucket.file(storagePath);
@@ -535,6 +503,94 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
           contentDisposition: 'inline',
         },
       });
+
+      let result;
+      try {
+        result = await db.runTransaction(async (tx) => {
+          const pageRef = db.collection('storePages').doc(locationId);
+          const pageSnap = await tx.get(pageRef);
+          const pageData = pageSnap.data() ?? {};
+          const currentVersion = typeof pageData.version === 'number' ? pageData.version : 0;
+
+          if (currentVersion !== expectedVersion) {
+            throw new HttpError(409, 'version_conflict',
+              "Someone else saved first. Reload to see their changes. Copy anything you typed before reloading.");
+          }
+
+          const oldAssetId = pageData.photoAssetId ?? null;
+          const nextVersion = currentVersion + 1;
+
+          const assetDoc: AssetDoc = {
+            kind: 'storePhoto',
+            locationId,
+            storagePath,
+            bytes: output.length,
+            sha256: hash,
+            contentType,
+            status: 'active',
+            uploadedBy: authUser.uid,
+            createdAt: now,
+          };
+          tx.set(db.collection('storePageAssets').doc(assetId), assetDoc);
+
+          if (oldAssetId) {
+            tx.update(db.collection('storePageAssets').doc(oldAssetId), {
+              status: 'retired',
+              retiredAt: now,
+              retiredBy: authUser.uid,
+            });
+          }
+
+          const lastChange = {
+            fields: ['photoAssetId'],
+            oldValues: { photoAssetId: oldAssetId },
+            newVersion: nextVersion,
+            by: authUser.uid,
+            at: now,
+          };
+
+          if (!pageSnap.exists) {
+            tx.create(pageRef, {
+              reviewUrl: null,
+              websiteUrl: null,
+              magentoStoreId: null,
+              pageEnabled: false,
+              photoAssetId: assetId,
+              photoUrl: publicUrl,
+              lastChange,
+              version: nextVersion,
+              createdAt: now,
+              updatedAt: now,
+              updatedBy: authUser.uid,
+            });
+          } else {
+            tx.update(pageRef, {
+              photoAssetId: assetId,
+              photoUrl: publicUrl,
+              lastChange,
+              version: nextVersion,
+              updatedAt: now,
+              updatedBy: authUser.uid,
+            });
+          }
+
+          const storeNumber = location?.storeNumber ?? locationId;
+          const auditRef = db.collection('auditLog').doc();
+          const entry = auditEntry(authUser, locationId, `Store ${storeNumber} photo`, 'update', [
+            { field: 'photoAssetId', oldValue: oldAssetId, newValue: assetId },
+          ], currentVersion, nextVersion);
+          tx.set(auditRef, { ...entry, id: auditRef.id });
+
+          return { assetId, publicUrl, version: nextVersion, oldAssetId };
+        });
+      } catch (txError) {
+        try {
+          await file.delete();
+        } catch (deleteError) {
+          console.error('Failed to delete orphaned file after transaction failure:', deleteError);
+        }
+        throw txError;
+      }
 
       return res.json({ data: result });
     } catch (error) {
@@ -973,4 +1029,19 @@ export async function getActivePhotoUrl(db: Firestore, photoAssetId: string | nu
   if (asset.status !== 'active') return null;
 
   return `https://directory.shiekh.store/store-assets/${photoAssetId}`;
+}
+
+export async function getActiveDefaultStoreImageUrl(db: Firestore): Promise<string | null> {
+  const defaultsSnap = await db.collection('settings').doc('storePageDefaults').get();
+  const data = defaultsSnap.data();
+  const assetId = data?.defaultStoreImageAssetId;
+  if (!assetId || typeof assetId !== 'string') return null;
+
+  const assetSnap = await db.collection('storePageAssets').doc(assetId).get();
+  if (!assetSnap.exists) return null;
+
+  const asset = assetSnap.data() as AssetDoc;
+  if (asset.status !== 'active') return null;
+
+  return `https://directory.shiekh.store/store-assets/${assetId}`;
 }

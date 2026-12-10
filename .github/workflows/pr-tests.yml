@@ -132,7 +132,7 @@ jobs:
           TEST_EXIT_CODE=${PIPESTATUS[0]}
 
           # Check for skipped tests due to missing server
-          if grep -q "Server not available" test-output.log; then
+          if grep -qE "Server not available|# SKIP Server not available|tests will be skipped" test-output.log; then
             echo "ERROR: Tests were skipped because a server was not available"
             cat test-output.log
             exit 1
@@ -143,3 +143,4 @@ jobs:
         env:
           FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
           FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
+          GCLOUD_PROJECT: shiekh-directory-v2

@@ -159,8 +159,10 @@ npm run dev:server
 **Run lint and tests** (from `rebuild/`):
 ```bash
 npm run lint
-npm test
+GCLOUD_PROJECT=shiekh-directory-v2 npm test
 ```
+
+> **Important:** The `GCLOUD_PROJECT` must match the project the servers use. Without it, tests seed users to a placeholder project while the servers read from a different one, causing 403 errors.
 
 ### API Endpoints
 

@@ -165,9 +165,7 @@ STORE_SESSION_SECRET=local-session-secret-at-least-32-chars \
 npm test
 ```
 
-> **Important:** The environment variables must match what the servers use. `GCLOUD_PROJECT` ensures tests seed users to the same project the servers read from (otherwise you get 403 errors). `STORE_AUTH_TOKEN_SECRET` and `STORE_SESSION_SECRET` must match so that session hashes are consistent between the test process and servers (otherwise session authentication fails with 401).
-
-> **Important:** The `STORE_AUTH_TOKEN_SECRET` and `STORE_SESSION_SECRET` must match the values used by the servers. Tests that hash session IDs or tokens will fail with 401 if the secrets differ. Use the same dummy values shown above for both servers and tests.
+> **Important:** The environment variables must match what the servers use. `GCLOUD_PROJECT` ensures tests seed users to the same project the servers read from (otherwise you get 403 errors). `STORE_AUTH_TOKEN_SECRET` and `STORE_SESSION_SECRET` must match so that session hashes are consistent between the test process and servers (otherwise session authentication fails with 401). Use the same dummy values shown above for both servers and tests.
 
 ### API Endpoints
 

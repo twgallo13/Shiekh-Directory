@@ -86,12 +86,16 @@ describe('firebase.json hosting headers', () => {
       { source: '/verify/**', value: 'no-referrer' },
       { source: '/dm-verify/**', value: 'no-referrer' },
     ]);
-    const rewrites = config.hosting.rewrites;
-    assert.ok(rewrites.some(r => r.source === '/api/**' && r.function === 'api'), 'missing /api/** rewrite');
-    assert.ok(rewrites.some(r => r.source === '/store-assets/**' && r.function === 'api'), 'missing /store-assets/** rewrite');
-    assert.ok(rewrites.some(r => r.source === '!/functions.js' && r.destination === '/index.html'), 'missing SPA rewrite');
-    assert.ok(rewrites.some(r => r.regex?.includes('%2[FfEe]') && r.function === 'api'), 'missing encoded slash/dot rewrite');
-    assert.ok(rewrites.some(r => r.regex?.includes('%5[Cc]') && r.function === 'api'), 'missing encoded backslash rewrite');
+    assert.deepEqual(config.hosting.rewrites, [
+      { source: '/api/**', function: 'api' },
+      { regex: '/store-assets/.*%2[FfEe].*', function: 'api' },
+      { regex: '/store-assets/.*%5[Cc].*', function: 'api' },
+      { regex: '/store-assets/.*;.*', function: 'api' },
+      { regex: '/store-assets/.*%3[Bb].*', function: 'api' },
+      { regex: '/store-assets/\\.\\.[^/].*', function: 'api' },
+      { source: '/store-assets/**', function: 'api' },
+      { source: '!/functions.js', destination: '/index.html' },
+    ]);
   });
 
   it('keeps the server bundle out of the Hosting upload', () => {

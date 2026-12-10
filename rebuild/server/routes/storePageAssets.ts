@@ -226,7 +226,6 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
 
   router.post('/company/logo', async (req: Request, res: Response) => {
     try {
-      checkBucketConfig();
       const authUser = res.locals.authUser as AuthUser | undefined;
       if (!authUser) return errorBody(res, 401, 'unauthorized', 'Not authenticated');
       if (authUser.role !== 'Admin') {
@@ -237,6 +236,16 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
       if (typeof expectedVersion !== 'number') {
         return errorBody(res, 400, 'missing_expected_version', 'expectedVersion is required');
       }
+
+      const defaultsSnap = await db.collection('settings').doc('storePageDefaults').get();
+      const currentData = defaultsSnap.data() ?? {};
+      const currentVersion = typeof currentData.version === 'number' ? currentData.version : 0;
+      if (currentVersion !== expectedVersion) {
+        throw new HttpError(409, 'version_conflict',
+          "Someone else saved first. Reload to see their changes. Copy anything you typed before reloading.");
+      }
+
+      checkBucketConfig();
 
       await checkRateLimit(db, authUser.uid);
 
@@ -344,7 +353,6 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
 
   router.post('/company/default-image', async (req: Request, res: Response) => {
     try {
-      checkBucketConfig();
       const authUser = res.locals.authUser as AuthUser | undefined;
       if (!authUser) return errorBody(res, 401, 'unauthorized', 'Not authenticated');
       if (authUser.role !== 'Admin') {
@@ -355,6 +363,16 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
       if (typeof expectedVersion !== 'number') {
         return errorBody(res, 400, 'missing_expected_version', 'expectedVersion is required');
       }
+
+      const defaultsSnap = await db.collection('settings').doc('storePageDefaults').get();
+      const currentData = defaultsSnap.data() ?? {};
+      const currentVersion = typeof currentData.version === 'number' ? currentData.version : 0;
+      if (currentVersion !== expectedVersion) {
+        throw new HttpError(409, 'version_conflict',
+          "Someone else saved first. Reload to see their changes. Copy anything you typed before reloading.");
+      }
+
+      checkBucketConfig();
 
       await checkRateLimit(db, authUser.uid);
 
@@ -461,7 +479,6 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
 
   router.post('/stores/:locationId/photo', async (req: Request, res: Response) => {
     try {
-      checkBucketConfig();
       const authUser = res.locals.authUser as AuthUser | undefined;
       if (!authUser) return errorBody(res, 401, 'unauthorized', 'Not authenticated');
       if (authUser.role !== 'Admin' && authUser.role !== 'Steward') {
@@ -479,6 +496,16 @@ export function createStorePageAssetsRouter(db: Firestore): Router {
         return errorBody(res, 404, 'not_found', 'Location not found');
       }
       const location = locationSnap.data();
+
+      const pageSnap = await db.collection('storePages').doc(locationId).get();
+      const pageData = pageSnap.data() ?? {};
+      const currentVersion = typeof pageData.version === 'number' ? pageData.version : 0;
+      if (currentVersion !== expectedVersion) {
+        throw new HttpError(409, 'version_conflict',
+          "Someone else saved first. Reload to see their changes. Copy anything you typed before reloading.");
+      }
+
+      checkBucketConfig();
 
       await checkRateLimit(db, authUser.uid);
 

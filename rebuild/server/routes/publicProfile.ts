@@ -13,7 +13,7 @@ import {
   savedCompanyTileUrl,
   validateCompanyUrl,
   validateHoursException,
-  readDefaultStoreImageUrl,
+  readSavedDefaultStoreImageUrl,
   readFindStoreUrl,
   validateReviewUrl,
   validateWebsiteUrl,
@@ -31,6 +31,7 @@ import {
 } from '../../src/lib/storePageLinks';
 import { companyDefaults } from '../storePage/linkRoutes';
 import { EMPTY_STORE_PAGE_TILES } from '../../src/constants/storePage';
+import { getActiveLogoUrl, getActivePhotoUrl, getActiveDefaultStoreImageUrl } from './storePageAssets';
 
 const DAYS: DayOfWeek[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 
@@ -42,6 +43,9 @@ interface PageRecord {
   magentoStoreId?: string | null;
   pageEnabled?: boolean;
   updatedAt?: string;
+  photoAssetId?: string | null;
+  photoUrl?: string | null;
+  activePhotoUrl?: string | null;
   links?: unknown;
   order?: unknown;
   companyOverrides?: unknown;
@@ -152,6 +156,9 @@ export function buildPublicStore(
     websiteUrl: website.ok ? website.href : null,
     magentoStoreId: magento.ok ? magento.id : null,
   };
+  if (page?.activePhotoUrl && typeof page.activePhotoUrl === 'string') {
+    body.photoUrl = page.activePhotoUrl;
+  }
   const blocks = publicBlocks(page, {
     reviewUrl: review.ok ? review.href : null,
     shopVisible: magento.ok && !!magento.id,
@@ -255,6 +262,7 @@ interface FeedDefaults {
   linkGridMax: number;
   customerService: { phone: string; email: string };
   company: CompanyLinkDefault[];
+  brand?: { logoUrl: string };
 }
 
 async function loadDefaults(db: Firestore): Promise<FeedDefaults> {
@@ -268,10 +276,24 @@ async function loadDefaults(db: Firestore): Promise<FeedDefaults> {
   if (!snap.exists) return { tiles: [], links: {}, linkGridMax, customerService, company };
   const links: Record<string, string> = {};
   const findStoreUrl = savedPublicUrl(data?.findStoreUrl, readFindStoreUrl);
-  const defaultStoreImageUrl = savedPublicUrl(data?.defaultStoreImageUrl, readDefaultStoreImageUrl);
+  const legacyDefaultStoreImageUrl = savedPublicUrl(data?.defaultStoreImageUrl, readSavedDefaultStoreImageUrl);
   if (findStoreUrl) links.findStoreUrl = findStoreUrl;
-  if (defaultStoreImageUrl) links.defaultStoreImageUrl = defaultStoreImageUrl;
-  return { tiles: companyTiles(data?.tiles), links, linkGridMax, customerService, company };
+
+  const result: FeedDefaults = { tiles: companyTiles(data?.tiles), links, linkGridMax, customerService, company };
+
+  const [activeLogoUrl, activeDefaultStoreImageUrl] = await Promise.all([
+    getActiveLogoUrl(db),
+    getActiveDefaultStoreImageUrl(db),
+  ]);
+
+  if (activeLogoUrl) {
+    result.brand = { logoUrl: activeLogoUrl };
+  }
+
+  const defaultStoreImageUrl = activeDefaultStoreImageUrl || legacyDefaultStoreImageUrl;
+  if (defaultStoreImageUrl) result.links.defaultStoreImageUrl = defaultStoreImageUrl;
+
+  return result;
 }
 
 function chooseLocation(docs: FirebaseFirestore.QueryDocumentSnapshot[]): FirebaseFirestore.QueryDocumentSnapshot | null {
@@ -309,7 +331,13 @@ async function toPublic(db: Firestore, doc: FirebaseFirestore.QueryDocumentSnaps
     return buildPublicStore(location, null, [], null);
   }
   const pageSnap = await db.collection('storePages').doc(doc.id).get();
-  const page = pageSnap.exists ? pageSnap.data() as PageRecord : null;
+  const rawPage = pageSnap.exists ? pageSnap.data() as PageRecord : null;
+
+  const activePhotoUrl = rawPage?.photoAssetId
+    ? await getActivePhotoUrl(db, rawPage.photoAssetId)
+    : null;
+  const page = rawPage ? { ...rawPage, activePhotoUrl } : null;
+
   if (page?.pageEnabled !== true) {
     const closure = await loadClosure(db, doc.id, location.timeZone || 'America/Los_Angeles');
     return buildPublicStore(location, page, [], closure);
@@ -351,6 +379,7 @@ export function createPublicProfileRouter(db: Firestore): Router {
         generatedAt: new Date().toISOString(),
         companyTiles: defaults.tiles,
       };
+      if (defaults.brand) body.brand = defaults.brand;
       if (defaults.links.findStoreUrl) body.findStoreUrl = defaults.links.findStoreUrl;
       if (defaults.links.defaultStoreImageUrl) body.defaultStoreImageUrl = defaults.links.defaultStoreImageUrl;
       body.linkGridMax = defaults.linkGridMax;
@@ -378,6 +407,7 @@ export function createPublicProfileRouter(db: Firestore): Router {
         generatedAt: new Date().toISOString(),
         companyTiles: defaults.tiles,
       };
+      if (defaults.brand) body.brand = defaults.brand;
       if (defaults.links.findStoreUrl) body.findStoreUrl = defaults.links.findStoreUrl;
       if (defaults.links.defaultStoreImageUrl) body.defaultStoreImageUrl = defaults.links.defaultStoreImageUrl;
       body.linkGridMax = defaults.linkGridMax;

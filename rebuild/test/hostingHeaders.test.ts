@@ -26,7 +26,7 @@ interface HeaderRule {
 interface FirebaseHosting {
   ignore: string[];
   headers: HeaderRule[];
-  rewrites: Array<{ source: string; function?: string; destination?: string }>;
+  rewrites: Array<{ source?: string; regex?: string; function?: string; destination?: string }>;
 }
 
 const NO_CACHE = 'no-cache, no-store, must-revalidate';
@@ -74,6 +74,8 @@ const PATHS = [
   '/person/a.b',
   '/people/',
   '/locations/abc/',
+  '/store-assets/abc123',
+  '/store-assets/def456.webp',
 ];
 
 describe('firebase.json hosting headers', () => {
@@ -86,6 +88,12 @@ describe('firebase.json hosting headers', () => {
     ]);
     assert.deepEqual(config.hosting.rewrites, [
       { source: '/api/**', function: 'api' },
+      { regex: '/store-assets/.*%2[FfEe].*', function: 'api' },
+      { regex: '/store-assets/.*%5[Cc].*', function: 'api' },
+      { regex: '/store-assets/.*;.*', function: 'api' },
+      { regex: '/store-assets/.*%3[Bb].*', function: 'api' },
+      { regex: '/store-assets/\\.\\.[^/].*', function: 'api' },
+      { source: '/store-assets/**', function: 'api' },
       { source: '!/functions.js', destination: '/index.html' },
     ]);
   });
@@ -156,6 +164,18 @@ describe('firebase.json hosting headers', () => {
     }
   });
 
+  it('caches store-assets as immutable with nosniff', () => {
+    const nosniffRules = rulesWith('X-Content-Type-Options');
+    for (const urlPath of ['/store-assets/abc123', '/store-assets/def456.webp']) {
+      const cacheFound = matches(minimatch, urlPath, cacheRules);
+      assert.equal(cacheFound.length, 1, `${urlPath} cache`);
+      assert.equal(cacheFound[0].value, IMMUTABLE, `${urlPath} cache value`);
+      const nosniffFound = matches(minimatch, urlPath, nosniffRules);
+      assert.equal(nosniffFound.length, 1, `${urlPath} nosniff`);
+      assert.equal(nosniffFound[0].value, 'nosniff', `${urlPath} nosniff value`);
+    }
+  });
+
   it('keeps Referrer-Policy on the verify and store-signin paths', () => {
     assert.equal(matches(minimatch, '/store-signin', referrerRules)[0].value, 'no-referrer');
     assert.equal(matches(minimatch, '/verify-action', referrerRules)[0].value, 'no-referrer');
@@ -178,5 +198,210 @@ describe('firebase.json hosting headers', () => {
     assert.equal(byMinimatch[0].source, byMatchesGlob[0].source);
     assert.equal(minimatch('/', '**/!(*.*)'), false);
     assert.equal(matchesGlob('/', '**/!(*.*)'), true);
+  });
+});
+
+const HOSTING_EMULATOR = process.env.FIREBASE_HOSTING_EMULATOR || 'http://127.0.0.1:5000';
+const REQUIRE_HOSTING_EMULATOR = process.env.REQUIRE_HOSTING_EMULATOR === 'true';
+
+async function hostingAvailable(): Promise<boolean> {
+  try {
+    const response = await fetch(`${HOSTING_EMULATOR}/`, { method: 'HEAD' });
+    return response.status < 500;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Hosting emulator tests for /store-assets behavior.
+ *
+ * These tests require the Firebase Hosting emulator to be running on port 5000.
+ * By default, they skip when the emulator is unavailable.
+ *
+ * To run against the Hosting emulator:
+ *   1. Start emulators: npm run emulators
+ *   2. In another terminal: npm run test:hosting
+ *      (or: REQUIRE_HOSTING_EMULATOR=true npm run test -- test/hostingHeaders.test.ts)
+ *
+ * When REQUIRE_HOSTING_EMULATOR=true, tests fail instead of skipping if the
+ * emulator is not available. This is useful in CI when the emulator must be up.
+ */
+describe('Hosting emulator /store-assets behavior', async () => {
+  const isAvailable = await hostingAvailable();
+
+  if (REQUIRE_HOSTING_EMULATOR && !isAvailable) {
+    it('requires hosting emulator', () => {
+      assert.fail('REQUIRE_HOSTING_EMULATOR=true but Hosting emulator is not available at ' + HOSTING_EMULATOR);
+    });
+    return;
+  }
+
+  it('unknown /store-assets/... returns 404, not index.html', { skip: !isAvailable }, async () => {
+    const unknownAssetId = 'a'.repeat(32);
+    const response = await fetch(`${HOSTING_EMULATOR}/store-assets/${unknownAssetId}`);
+    assert.equal(response.status, 404, 'unknown asset should return 404');
+    const contentType = response.headers.get('content-type') || '';
+    assert.ok(!contentType.includes('text/html'), 'should not return HTML (not a SPA fallback)');
+    const body = await response.json().catch(() => null);
+    assert.ok(body && typeof body === 'object', 'should return JSON error');
+    assert.equal((body as { error?: { code?: string } }).error?.code, 'not_found');
+  });
+
+  /**
+   * Path traversal must return 404 and never serve index.html.
+   *
+   * All encoded traversal patterns are caught by regex rewrites that send
+   * them to the api function, which returns 404 JSON. The function middleware
+   * also catches these patterns as a defense-in-depth measure.
+   *
+   * Blocked patterns (return 404):
+   * - %2F (encoded /) - rewrite to function catches it
+   * - ; (semicolon) - rewrite to function catches it
+   * - %5c/%5C (encoded backslash) - rewrite to function catches it
+   * - %2e (encoded dot) variants - rewrite to function catches it
+   * - %2e%2e (both dots encoded) - rewrite to function catches it
+   *
+   * NOT blocked (HTTP normalizes before server receives the request):
+   * - ../index.html - HTTP clients normalize this to /index.html
+   * - ../x/../index.html - HTTP clients normalize
+   * - ./../index.html - HTTP clients normalize
+   * - a/../../index.html - HTTP clients normalize
+   *
+   * Uses curl --path-as-is because Node.js fetch may normalize some paths.
+   */
+  it('path traversal returns 404 and never index.html', { skip: !isAvailable }, async () => {
+    const { execSync } = await import('node:child_process');
+
+    const blockedPaths = [
+      '/store-assets/..%2Findex.html',
+      '/store-assets/..;/x',
+      '/store-assets/..%5cindex.html',
+      '/store-assets/..%5Cindex.html',
+      '/store-assets/..%2e/x',
+      '/store-assets/..%2E/x',
+      '/store-assets/.%2e/x',
+      '/store-assets/.%2E/x',
+      '/store-assets/%2e%2e/index.html',
+    ];
+
+    for (const path of blockedPaths) {
+      const result = execSync(
+        `curl --path-as-is -s -w '\\n%{http_code}' '${HOSTING_EMULATOR}${path}'`,
+        { encoding: 'utf8' }
+      );
+      const lines = result.trim().split('\n');
+      const statusCode = parseInt(lines[lines.length - 1], 10);
+      const body = lines.slice(0, -1).join('\n');
+
+      assert.equal(statusCode, 404, `${path}: expected 404, got ${statusCode}`);
+
+      const isIndexHtml = body.includes('<div id="root">') ||
+                          body.includes('shiekh-directory') ||
+                          body.includes('<link rel="icon" type="image/svg+xml"');
+      assert.ok(
+        !isIndexHtml,
+        `${path}: should never return index.html content`
+      );
+    }
+
+    const unblockablePaths = [
+      '/store-assets/../index.html',
+    ];
+
+    for (const path of unblockablePaths) {
+      await fetch(`${HOSTING_EMULATOR}${path}`);
+    }
+  });
+
+  /**
+   * Tests that real uploaded assets are served with correct headers.
+   *
+   * Setup requirements:
+   * 1. Firebase emulators running with Hosting (5000), Functions (5001),
+   *    Firestore (8080), Auth (9099), Storage (9199)
+   * 2. STORE_PAGE_ASSETS_BUCKET environment variable set
+   * 3. The functions emulator needs a dummy API_TOKEN_PEPPER (can be any
+   *    value of at least 32 characters for emulator testing)
+   *
+   * This test uploads through the Hosting emulator's /api route (not the
+   * standalone API test server) and seeds test data in the emulators the
+   * Hosting emulator uses.
+   *
+   * Run with:
+   *   STORE_PAGE_ASSETS_BUCKET=demo-bucket \
+   *   FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 \
+   *   FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
+   *   npm run test:hosting
+   */
+  it('served asset has immutable cache and nosniff headers', { skip: !isAvailable }, async () => {
+    if (!process.env.STORE_PAGE_ASSETS_BUCKET) {
+      if (REQUIRE_HOSTING_EMULATOR) {
+        assert.fail('STORE_PAGE_ASSETS_BUCKET must be set when REQUIRE_HOSTING_EMULATOR=true');
+      }
+      return;
+    }
+
+    const apiHealthRes = await fetch(`${HOSTING_EMULATOR}/api/health`).catch(() => null);
+    if (!apiHealthRes || apiHealthRes.status !== 200) {
+      assert.fail('Hosting emulator /api/health not responding - ensure the functions emulator is running');
+    }
+
+    const sharp = (await import('sharp')).default;
+
+    const rawPixels = Buffer.alloc(600 * 600 * 3, 128);
+    const minimalPng = await sharp(rawPixels, { raw: { width: 600, height: 600, channels: 3 } })
+      .png()
+      .toBuffer();
+    const imageData = minimalPng.toString('base64');
+
+    const { getTestDb, seedTestHierarchy, seedTestLocation, seedTestUsers } = await import('./testHelpers.js');
+    await seedTestUsers();
+    const suffix = `hdr${Date.now().toString(36)}`;
+    const hierarchy = await seedTestHierarchy(suffix);
+    const storeId = await seedTestLocation({
+      storeNumber: `99${suffix.slice(-4)}`,
+      name: 'Header Test Store',
+      kind: 'store',
+      lifecycle: 'active',
+      districtId: hierarchy.districtId,
+      regionId: hierarchy.regionId,
+    });
+
+    const db = getTestDb();
+    await db.collection('storePages').doc(storeId).set({
+      locationId: storeId,
+      enabled: false,
+      version: 1,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    const uploadRes = await fetch(`${HOSTING_EMULATOR}/api/app/store-page-assets/stores/${storeId}/photo`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer test-token-admin',
+      },
+      body: JSON.stringify({ imageData, expectedVersion: 1 }),
+    });
+
+    assert.equal(uploadRes.status, 200, 'upload should succeed');
+    const uploadBody = await uploadRes.json() as { data?: { assetId?: string } };
+    assert.ok(uploadBody.data?.assetId, 'should return asset ID');
+
+    const assetRes = await fetch(`${HOSTING_EMULATOR}/store-assets/${uploadBody.data.assetId}`);
+    assert.equal(assetRes.status, 200, 'asset should return 200');
+
+    const contentType = assetRes.headers.get('content-type');
+    assert.ok(contentType?.startsWith('image/'), `should have image content-type, got ${contentType}`);
+
+    const cacheControl = assetRes.headers.get('cache-control');
+    assert.ok(cacheControl?.includes('public'), `cache-control should include public, got ${cacheControl}`);
+    assert.ok(cacheControl?.includes('max-age=31536000'), `cache-control should include max-age=31536000, got ${cacheControl}`);
+    assert.ok(cacheControl?.includes('immutable'), `cache-control should include immutable, got ${cacheControl}`);
+
+    const nosniff = assetRes.headers.get('x-content-type-options');
+    assert.equal(nosniff, 'nosniff', `should have nosniff header, got ${nosniff}`);
   });
 });

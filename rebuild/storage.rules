@@ -1,0 +1,17 @@
+rules_version = '2';
+
+// Storage rules for store page assets.
+// All access is via the server Admin SDK.
+// Client reads and writes are denied.
+// 
+// This file needs Theo's yes before deployment.
+// The bucket is private; images are served through the api function
+// at /store-assets/<assetId> which streams from the bucket
+// after registry lookup.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -17,6 +17,7 @@
     "lint": "tsc --noEmit && eslint src server --max-warnings 0",
     "test": "node --import tsx --test $(ls test/*.test.ts | grep -v -E '/(storePages|storePageLinksApi|storePageStewardApi|publicProfile)\\.test\\.ts$') && npm run test:shared-settings && vitest run test/*.test.tsx",
     "test:shared-settings": "node --import tsx --test --test-concurrency=1 test/storePages.test.ts test/storePageLinksApi.test.ts test/storePageStewardApi.test.ts test/publicProfile.test.ts",
+    "test:hosting": "REQUIRE_HOSTING_EMULATOR=true node --import tsx --test test/hostingHeaders.test.ts",
     "start": "node dist/server.js",
     "seed": "tsx scripts/seedEmulator.ts",
     "seed:users": "tsx server/seedUsers.ts",
@@ -37,6 +38,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.28.0",
+    "sharp": "^0.35.6",
     "tsx": "^4.19.1"
   },
   "devDependencies": {
@@ -49,6 +51,7 @@
     "@types/nodemailer": "^8.0.2",
     "@types/react": "^18.3.11",
     "@types/react-dom": "^18.3.1",
+    "@types/sharp": "^0.31.1",
     "@typescript-eslint/eslint-plugin": "^8.72.1",
     "@typescript-eslint/parser": "^8.72.1",
     "@vitejs/plugin-react": "^4.3.2",

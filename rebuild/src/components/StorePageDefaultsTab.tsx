@@ -4,6 +4,8 @@ import { COMPANY_TILE_KEYS, COMPANY_TILE_LABELS, type CompanyTileKey, type Store
 import { validateDefaultStoreImageUrl, validateFindStoreUrl } from '../lib/storePageValidation';
 import { Dialog } from './Dialog';
 import { useAdminUnsavedChanges } from './admin/AdminUnsavedChanges';
+import { ImageUpload } from './ImageUpload';
+import { apiPost } from '../lib/api';
 import { StorePageSettingsPanel } from './StorePageSettingsPanel';
 import { CompanyButtonList } from './CompanyButtonList';
 import type { CustomerService } from '../lib/storePageLinks';
@@ -17,8 +19,11 @@ interface DefaultsPayload {
   linkGridMax?: number;
   customerService?: CustomerService;
   canUndoSettings?: boolean;
+  canUndoImage?: boolean;
   undoFields?: string[];
   defaultImage: { source: string; label: string };
+  logoUrl?: string | null;
+  defaultStoreImageAssetUrl?: string | null;
 }
 
 const CS_FALLBACK: CustomerService = { phone: '', email: 'support@shiekh.com' };
@@ -42,6 +47,67 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
     || defaultStoreImageUrl !== (defaults.defaultStoreImageUrl || '')
   ));
   useAdminUnsavedChanges(isDirty);
+
+  function arrayBufferToBase64(buffer: ArrayBuffer): string {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const chunkSize = 8192;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      const chunk = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+      binary += String.fromCharCode.apply(null, Array.from(chunk));
+    }
+    return btoa(binary);
+  }
+
+  const uploadLogo = async (file: File) => {
+    if (!defaults) return;
+    const buffer = await file.arrayBuffer();
+    const base64 = arrayBufferToBase64(buffer);
+    const response = await apiPost('/api/app/store-page-assets/company/logo', {
+      imageData: base64,
+      expectedVersion: defaults.version,
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error?.message || 'Failed to upload logo');
+    }
+    await load();
+  };
+
+  const uploadDefaultImage = async (file: File) => {
+    if (!defaults) return;
+    const buffer = await file.arrayBuffer();
+    const base64 = arrayBufferToBase64(buffer);
+    const response = await apiPost('/api/app/store-page-assets/company/default-image', {
+      imageData: base64,
+      expectedVersion: defaults.version,
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error?.message || 'Failed to upload default image');
+    }
+    await load();
+  };
+
+  const undoImage = async () => {
+    if (!defaults) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const response = await apiPost('/api/app/store-page-assets/company/undo-last-image', {
+        expectedVersion: defaults.version,
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error?.message || 'Failed to undo image change');
+      }
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to undo image change');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -170,6 +236,30 @@ export function StorePageDefaultsTab({ getIdToken }: { getIdToken: () => Promise
       />
       <CompanyButtonList tiles={draft} linkGridMax={previewMax ?? defaults.linkGridMax ?? 9} customerService={defaults.customerService ?? CS_FALLBACK} />
       <div className="space-y-4">
+        <ImageUpload
+          label="Company logo"
+          currentUrl={defaults.logoUrl || null}
+          onUpload={uploadLogo}
+          maxSizeMb={2}
+          disabled={saving}
+        />
+        <ImageUpload
+          label="Default store image"
+          currentUrl={defaults.defaultStoreImageAssetUrl || defaults.defaultStoreImageUrl || null}
+          onUpload={uploadDefaultImage}
+          maxSizeMb={5}
+          disabled={saving}
+        />
+        {defaults.canUndoImage && (
+          <button
+            type="button"
+            onClick={() => void undoImage()}
+            disabled={saving}
+            className="py-2 px-4 border border-gray-300 rounded-lg font-medium text-gray-700 hover:bg-gray-50 min-h-[44px] disabled:bg-gray-100 disabled:text-gray-400"
+          >
+            Undo last image change
+          </button>
+        )}
         <div className="border border-gray-200 rounded-lg p-3 space-y-2">
           <label className="block text-sm text-gray-700" htmlFor="find-store-url">Find-a-store page URL</label>
           <input
